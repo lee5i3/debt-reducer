@@ -69,6 +69,7 @@ templ debtReport(d ReportData) {
 	</section>
 	<div class="report-table" role="table" aria-label="Debts in your plan">
 		<div class="report-grid report-head" role="row">
+			<span role="columnheader" class="num" title="The order your plan pays them off">#</span>
 			<span role="columnheader">Debt</span>
 			<span role="columnheader" class="num">Owed</span>
 			<span role="columnheader" class="num">APR</span>
@@ -81,6 +82,7 @@ templ debtReport(d ReportData) {
 			@debtReportRow(row, r.MaxInterest())
 		}
 		<div class="report-grid report-total" role="row">
+			<span role="cell"></span>
 			<span role="cell">Total · { strconv.Itoa(len(r.Rows)) } { plural(len(r.Rows), "debt", "debts") }</span>
 			<span role="cell" class="num">{ r.Owed.String() }</span>
 			<span role="cell"></span>
@@ -101,6 +103,7 @@ templ debtReport(d ReportData) {
 templ debtReportRow(row service.DebtReportRow, most debt.Money) {
 	<details class="report-row" role="rowgroup">
 		<summary class="report-grid" role="row">
+			<span role="cell" class="num report-order" aria-label={ "Paid off " + ordinal(row.Order) }>{ strconv.Itoa(row.Order) }</span>
 			<span role="cell" class="report-debt">
 				<span class="chevron">
 					@components.Icon("caret-right")

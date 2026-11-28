@@ -26,9 +26,12 @@ func TestSummarizeDebtsAddsUp(t *testing.T) {
 	if len(r.Rows) != 2 {
 		t.Fatalf("rows = %d, want Visa and Store", len(r.Rows))
 	}
-	// In the order they're paid off.
+	// In the order they're paid off, numbered 1, 2, ...
 	if r.Rows[1].PaidOff.Before(r.Rows[0].PaidOff) {
 		t.Errorf("order: %s %s then %s %s", r.Rows[0].Debt.Name, r.Rows[0].PaidOff.Format("Jan 2006"), r.Rows[1].Debt.Name, r.Rows[1].PaidOff.Format("Jan 2006"))
+	}
+	if r.Rows[0].Order != 1 || r.Rows[1].Order != 2 {
+		t.Errorf("numbers %d, %d; want 1, 2", r.Rows[0].Order, r.Rows[1].Order)
 	}
 
 	// The same totals as the Plan page.

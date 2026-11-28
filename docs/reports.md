@@ -33,6 +33,7 @@ Each row is one debt, in the order your plan pays them off:
 
 | Column | What it shows |
 |--------|---------------|
+| # | The order your plan pays them off: 1 is first. Debts paid off in the same month share a number |
 | Owed | What's left, after the payments you've marked |
 | APR, Minimum | The debt's interest rate and minimum payment |
 | Paid off | The month your plan pays it off, and how many payments that takes |

@@ -877,7 +877,8 @@ button.banner-close .icon { font-size: 16px; }
 
 /* Debt summary: one row per debt, opened for its details */
 .report-table { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
-.report-grid { display: grid; grid-template-columns: minmax(150px, 1.5fr) .9fr .6fr .7fr .8fr minmax(110px, 1fr) .9fr; gap: 10px; align-items: center; min-width: 740px; padding: 10px 12px; }
+.report-grid { display: grid; grid-template-columns: 24px minmax(150px, 1.5fr) .9fr .6fr .7fr .8fr minmax(110px, 1fr) .9fr; gap: 10px; align-items: center; min-width: 770px; padding: 10px 12px; }
+.report-order { color: var(--muted); font-weight: 600; }
 .report-grid .num { text-align: right; font-variant-numeric: tabular-nums; }
 .report-grid .strong { font-weight: 600; }
 .report-head { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--border); }
@@ -893,7 +894,7 @@ button.banner-close .icon { font-size: 16px; }
 .report-interest { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .interest-bar { height: 6px; border-radius: 3px; background: var(--raised); overflow: hidden; }
 .interest-bar > span { display: block; height: 100%; background: var(--interest); }
-.report-details { display: flex; flex-direction: column; gap: 12px; min-width: 740px; padding: 14px 16px 18px 36px; background: var(--bg); }
+.report-details { display: flex; flex-direction: column; gap: 12px; min-width: 770px; padding: 14px 16px 18px 36px; background: var(--bg); }
 .report-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 16px; margin: 0; }
 .report-facts dt { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .report-facts dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }

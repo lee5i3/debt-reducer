@@ -21,6 +21,8 @@ func TestDebtReportPage(t *testing.T) {
 	wantStatus(t, rec, http.StatusOK)
 	wantBody(t, rec,
 		"<h1>Debt summary</h1>",
+		`title="The order your plan pays them off">#</span>`,
+		`aria-label="Paid off 1st">1</span>`, `aria-label="Paid off 2nd">2</span>`,
 		`href="/reports/debts" class="report-link" aria-current="page"`,
 		"Owed now", "Interest to come", "Total left to pay", "Debt free",
 		"<strong>Visa</strong>", "<strong>Store</strong>",

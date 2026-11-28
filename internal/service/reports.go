@@ -28,6 +28,7 @@ type DebtReport struct {
 
 // DebtReportRow is one debt in the Debt summary.
 type DebtReportRow struct {
+	Order    int       // 1 for the debt the plan pays off first; debts paid off the same month share it
 	Debt     debt.Debt // as stored: starting amount and date, promotions, target
 	Owed     debt.Money
 	PaidOff  time.Time // the month the plan pays it off (zero: not in the plan's months)
@@ -126,6 +127,14 @@ func SummarizeDebts(tp *TrackedPlan, stored []debt.Debt) *DebtReport {
 		}
 		return a.Before(b)
 	})
+	for i := range r.Rows {
+		switch {
+		case i > 0 && r.Rows[i].PaidOff.Equal(r.Rows[i-1].PaidOff):
+			r.Rows[i].Order = r.Rows[i-1].Order // paid off in the same month
+		default:
+			r.Rows[i].Order = i + 1
+		}
+	}
 
 	inPlan := map[int64]bool{}
 	for _, row := range r.Rows {
