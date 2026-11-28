@@ -64,7 +64,7 @@ VS Code terminals set `ELECTRON_RUN_AS_NODE=1`, which makes Electron act as plai
 
 ## CI
 
-- `.github/workflows/build.yml` (reusable, `workflow_call`): version (anothrNick/github-tag-action, DRY_RUN: latest `v*` tag + bump: `BREAKING CHANGE` major, `feat` minor, else patch), `make lint test`, `make security`, then AppImage (Linux), NSIS setup (Windows, unsigned) and dmg (macOS arm64 + x64, ad hoc signed) as artifacts. `pr.yml` calls it on pull requests; `release.yml` calls it on pushes to main and keeps one draft release `v<version>` via `gh`. Keep every step named, a blank line between steps, and comments explaining why
+- `.github/workflows/build.yml` (reusable, `workflow_call`): version (anothrNick/github-tag-action, DRY_RUN: latest `v*` tag + bump: `BREAKING CHANGE` major, `feat` minor, else patch), `make lint test`, `make security`, then AppImage (Linux), NSIS setup (Windows, unsigned) and dmg (macOS arm64 + x64, ad hoc signed) as artifacts. `pr.yml` calls it on pull requests with `installers: false` (version, tests and security only; the "Protect main" ruleset requires just those three checks, named "Test and build / …", so keep the job name); `release.yml` calls it on pushes to main and keeps one draft release `v<version>` via `gh`. Keep every step named, a blank line between steps, and comments explaining why
 - Pin actions by full commit SHA with the version in a comment (`uses: actions/checkout@<sha> # v7.0.1`), runners by OS release (`ubuntu-24.04`, `windows-2025`), Node by exact version. `.github/dependabot.yaml` updates Go, npm (`desktop/`) and actions weekly
 
 ## Code rules

@@ -1,7 +1,8 @@
 # Draft release on every merge to main.
 #
-# Runs the same tests, security checks and builds as a PR (build.yml), then
-# puts the installers on a DRAFT GitHub release:
+# Runs the same tests and security checks as a PR (build.yml), plus the
+# server builds and installers that PRs skip, then puts the installers on a
+# DRAFT GitHub release:
 #   - Linux AppImage
 #   - Windows setup .exe
 #   - macOS .dmg for Apple Silicon and for Intel
