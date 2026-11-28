@@ -12,6 +12,14 @@ const { buildMenu, refreshMenu } = require('./menu');
 
 const exe = process.platform === 'win32' ? 'debt-reducer.exe' : 'debt-reducer';
 
+// A development run (`make desktop`) keeps its config, log, window size and
+// default database in the repo's data/desktop/, apart from an installed copy.
+// This also gives it its own single-instance lock, so both can run at once.
+// It has to be set before anything reads userData.
+if (!app.isPackaged) {
+  app.setPath('userData', path.join(__dirname, '..', 'data', 'desktop'));
+}
+
 // serverPath is the bundled server when packaged, else bin/ from `make build`.
 function serverPath() {
   if (app.isPackaged) return path.join(process.resourcesPath, 'server', exe);

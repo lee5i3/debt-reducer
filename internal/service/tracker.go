@@ -37,8 +37,22 @@ func (m PlanMonth) PaysOff() []string {
 	return names
 }
 
-// Upcoming reports whether the month hasn't been marked yet.
+// Upcoming reports whether the month isn't done yet (some of its debts
+// may already be marked).
 func (m PlanMonth) Upcoming() bool { return m.Status == "" }
+
+// Marks counts the month's debts marked paid and skipped, out of all of them.
+func (m PlanMonth) Marks() (paid, skipped, total int) {
+	for _, d := range m.Debts {
+		switch d.Status {
+		case debt.MonthPaid:
+			paid++
+		case debt.MonthSkipped:
+			skipped++
+		}
+	}
+	return paid, skipped, len(m.Debts)
+}
 
 // TrackedPlan is the saved plan with its history and projection.
 type TrackedPlan struct {
@@ -57,7 +71,13 @@ type TrackedPlan struct {
 	PaidCount     int
 	MarkedCount   int
 	Changes       []debt.BudgetChange // scheduled monthly amounts after the next month
-	Error         string              // why the projection couldn't be calculated
+	// PromoMisses are promotional purchases the plan can't clear before
+	// they expire (the monthly payment is too low).
+	PromoMisses []debt.PromoMiss
+	// PromoFix is the smallest whole-dollar amount that, added to every
+	// month's payment, clears all of PromoMisses in time (0 when none).
+	PromoFix debt.Money
+	Error       string // why the projection couldn't be calculated
 }
 
 // Next returns the next month to mark, or nil when everything is paid.
@@ -117,8 +137,15 @@ type PlanService interface {
 	// Setup saves the plan. A budget above 0 is a fixed monthly total;
 	// otherwise the plan pays the minimums plus extra.
 	Setup(ctx context.Context, s debt.Strategy, o debt.Order, budget, extra debt.Money, start time.Time) error
+	// Mark marks every debt not marked yet in the next month paid or skipped.
 	Mark(ctx context.Context, month time.Time, status string) error
+	// MarkDebt marks one debt in the next month paid or skipped. The month
+	// is done once every debt in it is marked.
+	MarkDebt(ctx context.Context, month time.Time, debtID int64, status string) error
+	// Undo takes back every mark in the latest marked month.
 	Undo(ctx context.Context, month time.Time) error
+	// UndoDebt takes back one debt's mark in the latest marked month.
+	UndoDebt(ctx context.Context, month time.Time, debtID int64) error
 	// SetOverride changes (or with nil resets) an upcoming month's payment.
 	SetOverride(ctx context.Context, month time.Time, amount *debt.Money) error
 	// BudgetFor is the planned payment for an upcoming month, not counting
@@ -169,7 +196,8 @@ type state struct {
 	settings  debt.Settings
 	active    []debt.Debt // balance above zero
 	start     time.Time
-	marked    []debt.MonthRecord
+	marked    []debt.MonthRecord  // months with every debt marked, oldest first
+	partial   *debt.MonthRecord   // the next month, when some of its debts are marked
 	history   [][]debt.MonthDebt  // per marked month, replayed from starting amounts
 	remaining map[int64]debt.Debt // every debt with what's left
 	overrides map[time.Time]debt.Money
@@ -177,6 +205,7 @@ type state struct {
 	allocs    map[time.Time]map[int64]debt.Money // edited months: per-account amounts
 	changes   []debt.BudgetChange                // scheduled monthly amounts, earliest first
 	next      time.Time                          // next month to mark
+	roundUp   bool                               // pay whole dollars (Settings)
 }
 
 func (s *state) budget() debt.Money {
@@ -295,12 +324,27 @@ func (p *planService) load(ctx context.Context) (*state, error) {
 		}
 	}
 	st.next = st.start.AddDate(0, len(st.marked), 0)
+	for i := range months {
+		if m := months[i]; !m.Marked() && len(m.Debts) > 0 && m.Month.Equal(st.next) {
+			st.partial = &months[i]
+		}
+	}
 
 	// What's left on each debt comes from its starting amount and the
 	// marked months; only active debts with something left are in the plan.
 	st.remaining, st.history = replay(all, st.marked)
+	prefs, err := p.settings.Preferences(ctx)
+	if err != nil {
+		return nil, err
+	}
+	st.roundUp = prefs.RoundUp
 	for _, d := range all {
 		if r := st.remaining[d.ID]; r.Balance > 0 && !d.Inactive {
+			// With round-up on, the plan pays each minimum in whole dollars
+			// (the debt itself keeps its real minimum).
+			if st.roundUp {
+				r.MinimumPayment = debt.UpToDollar(r.MinimumPayment)
+			}
 			st.active = append(st.active, r)
 		}
 	}
@@ -319,6 +363,7 @@ func (p *planService) project(st *state, extra func(i int) debt.Money) (*debt.Pl
 		Strategy:      st.strategy(),
 		Order:         st.settings.Order.Normalize(),
 		StartDate:     st.next,
+		RoundUp:       st.roundUp,
 		Adjust: func(period int, _ debt.Money) debt.Money {
 			month := st.next.AddDate(0, period, 0)
 			b := st.budgetFor(month) + st.extras[month]
@@ -331,7 +376,117 @@ func (p *planService) project(st *state, extra func(i int) debt.Money) (*debt.Pl
 			return st.allocs[st.next.AddDate(0, period, 0)]
 		},
 	}
+	if st.partial == nil {
+		return p.calc.Plan(req)
+	}
+
+	// Some of the next month's debts are marked: they get what was recorded
+	// (nothing when skipped) and the rest what the plan gives them. A
+	// skipped debt's money isn't paid elsewhere, so the month's total is
+	// just the sum.
+	planned, err := p.calc.Plan(req)
+	if err != nil {
+		return nil, err
+	}
+	first := map[int64]debt.Money{}
+	var total debt.Money
+	for _, pay := range planned.Schedule[0].Payments {
+		amt := pay.Amount
+		if row, ok := markedRow(st.partial, pay.DebtID); ok {
+			amt = row.Paid
+		}
+		first[pay.DebtID] = amt
+		total += amt
+	}
+	adjust, allocate := req.Adjust, req.Allocate
+	req.Adjust = func(period int, budget debt.Money) debt.Money {
+		if period == 0 {
+			return total
+		}
+		return adjust(period, budget)
+	}
+	req.Allocate = func(period int) map[int64]debt.Money {
+		if period == 0 {
+			return first
+		}
+		return allocate(period)
+	}
 	return p.calc.Plan(req)
+}
+
+// promoFix finds the smallest whole-dollar amount that, paid on top of
+// every month, leaves no promotional purchase owing when it expires. It
+// reruns the plan with more each month (a binary search), so one raise of
+// this size is enough, rather than an estimate that may fall short.
+func (p *planService) promoFix(st *state, misses []debt.PromoMiss) debt.Money {
+	if len(misses) == 0 {
+		return 0
+	}
+	// What saving Plan setup with a bigger extra does: the plan becomes the
+	// minimums plus the current extra plus this much.
+	extra := max(st.budget()-debt.MinimumTotal(st.active), 0)
+	clears := func(dollars int64) bool {
+		raised := *st
+		raised.settings.MonthlyBudget = 0
+		raised.settings.Extra = extra + debt.Money(dollars*100)
+		plan, err := p.project(&raised, nil)
+		return err == nil && plan != nil && len(plan.PromoMisses) == 0
+	}
+	// Paying everything that's short on top of each month certainly clears it.
+	var hi int64
+	for _, m := range misses {
+		hi += int64(m.Left+99) / 100
+	}
+	if !clears(hi) {
+		return 0 // can't be fixed by paying more (a month set by hand, say)
+	}
+	lo := int64(0) // doesn't clear
+	for hi-lo > 1 {
+		mid := (lo + hi) / 2
+		if clears(mid) {
+			hi = mid
+		} else {
+			lo = mid
+		}
+	}
+	return debt.Money(hi * 100)
+}
+
+// markedRow is what a debt got in a month, if it was marked.
+func markedRow(m *debt.MonthRecord, id int64) (debt.MonthDebt, bool) {
+	if m == nil {
+		return debt.MonthDebt{}, false
+	}
+	for _, r := range m.Debts {
+		if r.DebtID == id && r.Marked() {
+			return r, true
+		}
+	}
+	return debt.MonthDebt{}, false
+}
+
+// withMarks puts the recorded rows of a month's marked debts in place of
+// their planned rows. A debt marked earlier that's no longer in the plan
+// (made inactive since) keeps its row at the end.
+func withMarks(rows []debt.MonthDebt, m *debt.MonthRecord) []debt.MonthDebt {
+	if m == nil {
+		return rows
+	}
+	out := make([]debt.MonthDebt, 0, len(rows))
+	seen := map[int64]bool{}
+	for _, r := range rows {
+		if rec, ok := markedRow(m, r.DebtID); ok {
+			r = rec
+		}
+		seen[r.DebtID] = true
+		out = append(out, r)
+	}
+	for _, r := range m.Debts {
+		if !seen[r.DebtID] && r.Marked() {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // monthDebts turns one projected period into per-debt rows.
@@ -404,7 +559,7 @@ func (p *planService) Tracked(ctx context.Context) (*TrackedPlan, error) {
 			interest += d.Interest
 		}
 		tp.Months = append(tp.Months, PlanMonth{
-			Month: m.Month, Status: m.Status, Edited: st.edited(m.Month), Extra: st.extras[m.Month], CanUndo: i == len(st.marked)-1,
+			Month: m.Month, Status: m.Status, Edited: st.edited(m.Month), Extra: st.extras[m.Month], CanUndo: i == len(st.marked)-1 && st.partial == nil,
 			Paid: paid, Interest: interest, Left: left, Debts: st.history[i],
 		})
 		m.Paid = paid
@@ -422,14 +577,21 @@ func (p *planService) Tracked(ctx context.Context) (*TrackedPlan, error) {
 	if plan == nil {
 		return tp, nil
 	}
+	tp.PromoMisses = plan.PromoMisses
+	tp.PromoFix = p.promoFix(st, plan.PromoMisses)
 	mins := minimums(st.active)
 	for i, m := range plan.Schedule {
 		month := st.next.AddDate(0, i, 0)
-		tp.Months = append(tp.Months, PlanMonth{
+		pm := PlanMonth{
 			Month: month, Next: i == 0, Edited: st.edited(month), Extra: st.extras[month],
 			Paid: m.TotalPaid, Interest: m.TotalInterest, Left: m.RemainingBalance,
 			Debts: monthDebts(m, mins),
-		})
+		}
+		if i == 0 && st.partial != nil {
+			pm.Debts = withMarks(pm.Debts, st.partial)
+			pm.CanUndo = true
+		}
+		tp.Months = append(tp.Months, pm)
 	}
 	return tp, nil
 }
@@ -474,6 +636,22 @@ func (p *planService) Setup(ctx context.Context, s debt.Strategy, o debt.Order, 
 }
 
 func (p *planService) Mark(ctx context.Context, month time.Time, status string) error {
+	return p.mark(ctx, month, status, nil)
+}
+
+func (p *planService) MarkDebt(ctx context.Context, month time.Time, debtID int64, status string) error {
+	return p.mark(ctx, month, status, &debtID)
+}
+
+// mark marks one debt (or with only nil, every debt not marked yet) of the
+// next month paid or skipped. A paid debt keeps what the plan gave it; a
+// skipped one gets only its interest, and its money isn't paid elsewhere.
+// Once every debt in the month is marked the month is done and the next
+// one opens.
+func (p *planService) mark(ctx context.Context, month time.Time, status string, only *int64) error {
+	if status != debt.MonthPaid && status != debt.MonthSkipped {
+		return invalid(fmt.Errorf("unknown status %q", status))
+	}
 	st, err := p.load(ctx)
 	if err != nil {
 		return err
@@ -488,29 +666,88 @@ func (p *planService) Mark(ctx context.Context, month time.Time, status string) 
 	if len(st.active) == 0 {
 		return invalid(errors.New("there's nothing left to pay"))
 	}
-	rec := debt.MonthRecord{Month: month, Status: status}
-	switch status {
-	case debt.MonthPaid:
-		plan, err := p.project(st, nil)
-		if err != nil {
-			return err
-		}
-		m := plan.Schedule[0]
-		rec.Paid, rec.Interest = m.TotalPaid, m.TotalInterest
-		rec.Debts = monthDebts(m, minimums(st.active))
-	case debt.MonthSkipped:
-		for _, d := range st.active {
-			interest := debt.MonthlyInterest(d.Balance, d.APR)
-			rec.Interest += interest
-			rec.Debts = append(rec.Debts, debt.MonthDebt{
-				DebtID: d.ID, Name: d.Name, Before: d.Balance, Interest: interest,
-				Left: d.Balance + interest, Role: debt.RoleSkipped,
-			})
-		}
-	default:
-		return invalid(fmt.Errorf("unknown status %q", status))
+	rows, err := p.monthRows(st, status)
+	if err != nil {
+		return err
 	}
-	return p.months.Record(ctx, rec)
+
+	found := false
+	for i := range rows {
+		r := &rows[i]
+		if only != nil && r.DebtID != *only {
+			continue
+		}
+		if r.Marked() {
+			if only != nil {
+				return invalid(fmt.Errorf("%s is already marked for %s", r.Name, month.Format("January 2006")))
+			}
+			continue
+		}
+		found = true
+		r.Status = status
+		if status == debt.MonthSkipped {
+			r.Paid, r.Minimum, r.Left, r.Role = 0, 0, r.Before+r.Interest, debt.RoleSkipped
+		}
+	}
+	if only != nil && !found {
+		return invalid(errors.New("that debt isn't in this month's plan"))
+	}
+	return p.months.Record(ctx, monthRecord(month, rows))
+}
+
+// monthRows are the next month's rows: recorded for debts already marked,
+// planned for the rest. Skipping doesn't need the plan, so when it can't be
+// worked out (payments don't cover interest, say) skipping still works.
+func (p *planService) monthRows(st *state, status string) ([]debt.MonthDebt, error) {
+	plan, err := p.project(st, nil)
+	if err == nil {
+		return withMarks(monthDebts(plan.Schedule[0], minimums(st.active)), st.partial), nil
+	}
+	if status != debt.MonthSkipped {
+		return nil, err
+	}
+	rows := make([]debt.MonthDebt, 0, len(st.active))
+	for _, d := range st.active {
+		interest := debt.MonthlyInterest(d.Balance, d.APR)
+		rows = append(rows, debt.MonthDebt{DebtID: d.ID, Name: d.Name, Before: d.Balance, Interest: interest, Left: d.Balance + interest})
+	}
+	return withMarks(rows, st.partial), nil
+}
+
+// monthRecord stores a month's marked rows. Once every row is marked the
+// month is done: paid if anything was paid, else skipped.
+func monthRecord(month time.Time, rows []debt.MonthDebt) debt.MonthRecord {
+	rec := debt.MonthRecord{Month: month}
+	done, paid := true, false
+	for _, r := range rows {
+		if !r.Marked() {
+			done = false
+			continue
+		}
+		rec.Debts = append(rec.Debts, r)
+		rec.Paid += r.Paid
+		rec.Interest += r.Interest
+		paid = paid || r.Status == debt.MonthPaid
+	}
+	switch {
+	case done && paid:
+		rec.Status = debt.MonthPaid
+	case done:
+		rec.Status = debt.MonthSkipped
+	}
+	return rec
+}
+
+// latest is the month whose marks can be taken back: the next month while
+// some of its debts are marked, else the last month that was finished.
+func (st *state) latest() *debt.MonthRecord {
+	if st.partial != nil {
+		return st.partial
+	}
+	if len(st.marked) > 0 {
+		return &st.marked[len(st.marked)-1]
+	}
+	return nil
 }
 
 func (p *planService) Undo(ctx context.Context, month time.Time) error {
@@ -518,10 +755,39 @@ func (p *planService) Undo(ctx context.Context, month time.Time) error {
 	if err != nil {
 		return err
 	}
-	if len(st.marked) == 0 || !st.marked[len(st.marked)-1].Month.Equal(FirstOfMonth(month)) {
+	if m := st.latest(); m == nil || !m.Month.Equal(FirstOfMonth(month)) {
 		return invalid(errors.New("only the most recently marked month can be undone"))
 	}
 	return p.months.Undo(ctx, FirstOfMonth(month))
+}
+
+// UndoDebt takes back one debt's mark in the latest marked month. A month
+// that was done opens again, so the months after it go back to planned.
+func (p *planService) UndoDebt(ctx context.Context, month time.Time, debtID int64) error {
+	st, err := p.load(ctx)
+	if err != nil {
+		return err
+	}
+	month = FirstOfMonth(month)
+	m := st.latest()
+	if m == nil || !m.Month.Equal(month) {
+		return invalid(errors.New("only the most recently marked month can be changed"))
+	}
+	var rows []debt.MonthDebt
+	for _, r := range m.Debts {
+		if r.DebtID != debtID {
+			rows = append(rows, r)
+		}
+	}
+	if len(rows) == len(m.Debts) {
+		return invalid(errors.New("that debt isn't marked"))
+	}
+	if len(rows) == 0 {
+		return p.months.Undo(ctx, month)
+	}
+	rec := monthRecord(month, rows)
+	rec.Status = "" // at least one debt is to mark again
+	return p.months.Record(ctx, rec)
 }
 
 func (p *planService) SetOverride(ctx context.Context, month time.Time, amount *debt.Money) error {
@@ -684,5 +950,14 @@ func (p *planService) Remaining(ctx context.Context) (map[int64]debt.Debt, error
 	if err != nil {
 		return nil, err
 	}
-	return st.remaining, nil
+	if st.partial == nil {
+		return st.remaining, nil
+	}
+	// Debts already marked in the month under way count too.
+	all, err := p.debts.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	left, _ := replay(all, append(append([]debt.MonthRecord(nil), st.marked...), *st.partial))
+	return left, nil
 }

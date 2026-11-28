@@ -1,10 +1,20 @@
 APP        := debt-reducer
-BIN        := bin/$(APP)
+# GOEXE is ".exe" on Windows: the desktop app looks for bin/debt-reducer.exe there
+BIN        := bin/$(APP)$(shell go env GOEXE)
 DB         ?= data/debt-reducer.db
 ADDR       ?= localhost:8080
 PORT       := $(lastword $(subst :, ,$(ADDR)))
 LOG        := bin/$(APP).log
 TEMPL      := go tool templ
+# PIDs listening on the app port, and how to stop one. Windows (Git Bash) has
+# no lsof, so read netstat there and stop the process with taskkill.
+ifeq ($(OS),Windows_NT)
+LISTEN_PIDS = netstat -ano -p tcp | awk '$$4 == "LISTENING" && $$2 ~ /:$(PORT)$$/ { print $$5 }' | sort -u
+KILL_PID    = taskkill -F -PID
+else
+LISTEN_PIDS = lsof -t -iTCP:$(PORT) -sTCP:LISTEN 2>/dev/null
+KILL_PID    = kill
+endif
 # The app version comes from git tags (v1.2.3). CI works out the next version
 # from commit messages and passes VERSION=...; local builds use the latest tag
 # (plus commits since, e.g. 0.1.0-3-gabc1234), or 0.0.0-dev with no tags.
@@ -45,9 +55,9 @@ run: build ## Build and run the binary
 
 .PHONY: stop
 stop: ## Stop whatever is serving the app port (make run, make restart or go run)
-	@pids=$$(lsof -t -iTCP:$(PORT) -sTCP:LISTEN 2>/dev/null); \
-	if [ -n "$$pids" ]; then kill $$pids && echo "stopped pid $$pids on :$(PORT)"; else echo "nothing running on :$(PORT)"; fi
-	@for i in $$(seq 1 50); do lsof -t -iTCP:$(PORT) -sTCP:LISTEN >/dev/null 2>&1 || exit 0; sleep 0.1; done; \
+	@pids=$$($(LISTEN_PIDS)); \
+	if [ -n "$$pids" ]; then for p in $$pids; do $(KILL_PID) $$p >/dev/null; done; echo "stopped pid" $$pids "on :$(PORT)"; else echo "nothing running on :$(PORT)"; fi
+	@for i in $$(seq 1 50); do [ -z "$$($(LISTEN_PIDS))" ] && exit 0; sleep 0.1; done; \
 	echo "port :$(PORT) is still busy" >&2; exit 1
 
 .PHONY: restart
@@ -57,8 +67,10 @@ restart: build stop ## Rebuild, stop the running app and start it in the backgro
 	echo "app did not start, see $(LOG)" >&2; tail -n 20 $(LOG) >&2; exit 1
 
 .PHONY: desktop
-desktop: build desktop/node_modules ## Open the desktop app (desktop data folder, or DEBT_REDUCER_DB)
-	cd desktop && env -u ELECTRON_RUN_AS_NODE npx electron .   # VS Code terminals set it
+# The dev desktop app keeps its data in data/desktop/, apart from an installed
+# copy. DESKTOP_DB=path/to/file.db runs it on that database instead.
+desktop: build desktop/node_modules ## Open the desktop app on data/desktop/ (DESKTOP_DB=file.db for another database)
+	cd desktop && env -u ELECTRON_RUN_AS_NODE $(if $(DESKTOP_DB),DEBT_REDUCER_DB="$(abspath $(DESKTOP_DB))") npx electron .   # VS Code terminals set ELECTRON_RUN_AS_NODE
 
 desktop/node_modules: desktop/package.json desktop/package-lock.json
 	cd desktop && npm ci

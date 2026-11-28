@@ -36,9 +36,10 @@ templ PlanPage(d PlanData) {
 				<a class="button secondary with-icon" href="/plan/setup">Change plan setup</a>
 			</div>
 			@components.Alerts(firstNonEmpty(d.Error, d.Plan.Error), d.Notice)
+			@promoMisses(d.Plan.PromoMisses, d.Plan.PromoFix)
 			@planSummary(d.Plan)
 			<h2>Month by month</h2>
-			<p class="muted section-hint">Open a month to see what each debt gets. Set the current month when you pay it: Paid takes it off what you owe; Skip adds that month's interest and moves the rest back a month. Paid and skipped months are hidden.</p>
+			<p class="muted section-hint">Open a month to see what each debt gets. Mark each debt in the current month when you pay it: Paid takes it off what you owe; Skip adds that debt's interest and pays nothing. The month is done when every debt is marked. Paid and skipped months are hidden.</p>
 			if len(d.Rows) == 0 {
 				<p class="empty-dashed">Everything is paid off. Nice work.</p>
 			} else {
@@ -77,6 +78,34 @@ templ PlanPage(d PlanData) {
 			case "edit":
 				@editMonthDialog(d.Edit)
 		}
+	}
+}
+
+// promoMisses warns about promotional purchases the plan can't clear before
+// they expire. The plan already puts what it can toward them first.
+templ promoMisses(misses []debt.PromoMiss, fix debt.Money) {
+	if len(misses) > 0 {
+		<div class="promo-misses">
+			for _, m := range misses {
+				<section class="promo-alert" role="alert">
+					<div class="promo-alert-head">
+						<div class="promo-alert-title">
+							@components.Icon("warning")
+							<strong>{ m.Debt }: promotion ends in { paymentsText(m.Payments) }</strong>
+							<span class="promo-alert-date">{ date(m.Ends) }</span>
+						</div>
+						<a class="button promo-alert-fix" href="/plan/setup?fix=promo">Fix my plan</a>
+					</div>
+					<div class="promo-alert-bar" role="img" aria-label={ "The plan pays " + m.PaidInTime().String() + " of " + m.Owed.String() + " before the promotion ends" }>
+						<span style={ widthPercent(promoPercent(m)) }></span>
+					</div>
+					<div class="promo-alert-figures">
+						<span>The plan pays <strong>{ m.PaidInTime().String() }</strong> of <strong>{ m.Owed.String() }</strong> in time</span>
+						<span class="promo-alert-left"><strong>{ m.Left.String() }</strong> left when it ends · { fixText(m, fix, len(misses)) }</span>
+					</div>
+				</section>
+			}
+		</div>
 	}
 }
 
@@ -153,11 +182,20 @@ templ monthRow(m service.PlanMonth, expandCurrent bool) {
 						<span class="debt-cell">
 							<i class={ "dot", roleClass(x.Role) } aria-hidden="true"></i>
 							{ x.Name }
+							if debtMenus(m) && x.Role == debt.RolePaidOff {
+								<span class="role is-paid">Paid off</span>
+							}
 						</span>
 						<span class="num strong">{ moneyOrDash(minimumPart(x), x.Role == debt.RoleSkipped) }</span>
 						<span class="num muted">{ x.Interest.String() }</span>
 						<span class="num muted">{ x.Left.String() }</span>
-						<span class="role-cell"><span class={ "role", roleClass(baseRole(x)) }>{ baseRole(x) }</span></span>
+						<span class="role-cell">
+							if debtMenus(m) {
+								@debtMenu(m, x)
+							} else {
+								<span class={ "role", roleClass(baseRole(x)) }>{ baseRole(x) }</span>
+							}
+						</span>
 					</div>
 					if x.Extra() > 0 && x.Role != debt.RoleSkipped {
 						<div class="month-grid sub extra-line">
@@ -189,30 +227,41 @@ templ statusMenu(m service.PlanMonth) {
 		<div class="menu">
 			switch  {
 				case m.Status == debt.MonthPaid:
-					@undoItem(m, "Remove Paid")
+					@undoItem(m, undoLabel(m))
 					@menuOff("fast-forward", "Skip")
 					@menuOff("pencil-simple", "Edit payment")
 				case m.Status == debt.MonthSkipped:
 					@menuOff("check", "Paid")
-					@undoItem(m, "Remove Skip")
+					@undoItem(m, undoLabel(m))
 					@menuOff("pencil-simple", "Edit payment")
 				default:
 					if m.Next {
 						<form method="post" action={ planMonthURL(m.Month, "paid") }>
 							<button type="submit" class="menu-item is-paid">
 								@components.IconCheck()
-								Paid
+								if marked(m) > 0 {
+									Mark the rest paid
+								} else {
+									Mark all paid
+								}
 							</button>
 						</form>
 						<form method="post" action={ planMonthURL(m.Month, "skip") }>
 							<button type="submit" class="menu-item is-skipped">
 								@components.Icon("fast-forward")
-								Skip
+								if marked(m) > 0 {
+									Skip the rest
+								} else {
+									Skip all
+								}
 							</button>
 						</form>
+						if marked(m) > 0 {
+							@undoItem(m, undoLabel(m))
+						}
 					} else {
-						@menuOff("check", "Paid")
-						@menuOff("fast-forward", "Skip")
+						@menuOff("check", "Mark all paid")
+						@menuOff("fast-forward", "Skip all")
 					}
 					<a class="menu-item" href={ planMonthURL(m.Month, "edit") }>
 						@components.IconPencil()
@@ -235,6 +284,50 @@ templ statusMenu(m service.PlanMonth) {
 					if !m.Next {
 						<p class="menu-note">Pay or skip the current month first.</p>
 					}
+			}
+		</div>
+	</details>
+}
+
+// debtMenu is one debt's Paid / Skip pill in the month under way (or Remove
+// Paid / Remove Skip once marked, in the latest marked month).
+templ debtMenu(m service.PlanMonth, x debt.MonthDebt) {
+	<details class="status-menu debt-menu">
+		<summary class={ "pill", "small", debtStatusClass(x) } aria-label={ x.Name + ", " + monthLong(m.Month) + ": " + debtStatusText(x) + ". Change" }>
+			{ debtStatusText(x) }
+			@components.Icon("caret-down")
+		</summary>
+		<div class="menu">
+			if x.Marked() {
+				if m.CanUndo {
+					<form method="post" action={ planDebtURL(m.Month, x.DebtID, "undo") }>
+						<button type="submit" class="menu-item">
+							@components.Icon("arrow-counter-clockwise")
+							if x.Status == debt.MonthSkipped {
+								Remove Skip
+							} else {
+								Remove Paid
+							}
+						</button>
+					</form>
+				}
+			} else {
+				<form method="post" action={ planDebtURL(m.Month, x.DebtID, "paid") }>
+					<button type="submit" class="menu-item is-paid">
+						@components.IconCheck()
+						Paid { x.Paid.String() }
+					</button>
+				</form>
+				<form method="post" action={ planDebtURL(m.Month, x.DebtID, "skip") }>
+					<button type="submit" class="menu-item is-skipped">
+						@components.Icon("fast-forward")
+						Skip
+					</button>
+				</form>
+				<a class="menu-item" href={ planMonthURL(m.Month, "edit") }>
+					@components.IconPencil()
+					Edit amount
+				</a>
 			}
 		</div>
 	</details>
@@ -431,6 +524,22 @@ func firstNonEmpty(a, b string) string {
 
 // planTypeFields is the plan Type (with custom order) and monthly amount,
 // shared by Plan setup and Settings. Fields show and hide in CSS.
+// promoFixTip is the tooltip under the monthly payment when Plan setup is
+// opened from a promo warning's "Fix my plan": how much more clears the
+// purchases in time, and a button that adds it to the extra.
+templ promoFixTip(f PromoFix) {
+	<div class="fix-tip" role="note" data-fix-tip>
+		<div>
+			<strong>{ "+" + wholeDollars(f.Add) }/mo clears { f.Names() } in time</strong>
+			<span>{ f.Detail() } With the extra, your monthly payment would be { f.NewTotal.String() }.</span>
+		</div>
+		<div class="fix-tip-actions">
+			<button type="button" class="fix-tip-add" data-fix-apply={ inputDollars(f.NewExtra) }>Add { f.Add.String() } extra</button>
+			<button type="button" class="fix-tip-dismiss" data-fix-dismiss>Not now</button>
+		</div>
+	</div>
+}
+
 templ planTypeFields(prefix string, f SetupForm) {
 	{{ s, o, minTotal := f.Strategy, f.Order, f.MinTotal }}
 	<div class="plan-type form-stack">
@@ -462,7 +571,7 @@ templ planTypeFields(prefix string, f SetupForm) {
 				</select>
 			</div>
 		</div>
-		<fieldset class="field budget-field">
+		<fieldset class={ "field budget-field", templ.KV("is-fix", f.Fix != nil) }>
 			<legend class="sr">Monthly payment</legend>
 			<div class="label-text">Monthly payment</div>
 			if f.Note != "" {
@@ -486,6 +595,9 @@ templ planTypeFields(prefix string, f SetupForm) {
 					@components.MoneyInput(components.MoneyField{ID: prefix + "-extra", Name: "extra", Value: f.Extra, Short: true, Attrs: templ.Attributes{"aria-label": "Extra each month"}})
 				</div>
 			</div>
+			if f.Fix != nil {
+				@promoFixTip(*f.Fix)
+			}
 			<span class="muted field-hint">Your minimums add up to { minTotal.String() }/mo. Any extra goes on top and pays debts off faster.</span>
 		</fieldset>
 	</div>

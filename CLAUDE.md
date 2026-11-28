@@ -45,7 +45,7 @@ make db-reset  # delete the local database
 make restart   # rebuild, stop the running app, start it again in the background
 make stop      # stop whatever is serving the app port
 make logs      # follow the log of the app started by make restart
-make desktop   # build and open the desktop app (set DEBT_REDUCER_DB to a scratch db for testing)
+make desktop   # build and open the desktop app on data/desktop/ (DESKTOP_DB=file.db for another db)
 make desktop-bins  # cross-compile the server for linux/windows/mac (x64, arm64)
 make desktop-dist  # installers into bin/dist (PLATFORMS="--linux --win"; mac builds need a Mac)
 ```

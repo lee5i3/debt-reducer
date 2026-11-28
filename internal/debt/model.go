@@ -240,13 +240,16 @@ type Preferences struct {
 	ExpandCurrent bool `json:"expandCurrent"`
 	// NoticeSeconds is how long a "saved" banner stays; 0 keeps it open.
 	NoticeSeconds int `json:"noticeSeconds"`
+	// RoundUp rounds each planned payment up to whole dollars: every
+	// debt's minimum and the money that clears promotions in time.
+	RoundUp bool `json:"roundUp"`
 }
 
 // NoticeChoices are the auto-close times offered in Settings (0 = never).
 var NoticeChoices = []int{3, 5, 10, 30, 0}
 
 // DefaultPreferences is what a new database starts with.
-var DefaultPreferences = Preferences{Theme: ThemeDark, ExpandCurrent: true, NoticeSeconds: 5}
+var DefaultPreferences = Preferences{Theme: ThemeDark, ExpandCurrent: true, NoticeSeconds: 5, RoundUp: true}
 
 type Settings struct {
 	// PlanStart is the first month of the saved plan; nil until it is set up.
@@ -277,6 +280,9 @@ type PlanRequest struct {
 	// that amount (capped at its balance) in place of its minimum. Money
 	// left over (a debt needing less) still goes by strategy.
 	Allocate func(period int) map[int64]Money
+	// RoundUp rounds the money that clears promotions in time up to whole
+	// dollars (round the debts' minimums before passing them in).
+	RoundUp bool
 }
 
 // Payment is a single payment made to one debt.
@@ -327,6 +333,9 @@ type Plan struct {
 	TotalPaid       Money         `json:"totalPaid"`
 	Debts           []DebtSummary `json:"debts"`
 	Schedule        []Month       `json:"schedule"`
+	// PromoMisses are promotional purchases still owing when they expire:
+	// the budget can't clear them in time.
+	PromoMisses []PromoMiss `json:"promoMisses,omitempty"`
 }
 
 // Month statuses for a tracked plan.
@@ -368,7 +377,11 @@ type MonthDebt struct {
 	Minimum  Money // the part of Paid that is the debt's minimum payment
 	Left     Money // balance after the month
 	Role     string
+	Status   string // MonthPaid or MonthSkipped once this debt is marked; "" while planned
 }
+
+// Marked reports whether this debt was marked paid or skipped in the month.
+func (d MonthDebt) Marked() bool { return d.Status != "" }
 
 // Extra is what was paid on top of the minimum.
 func (d MonthDebt) Extra() Money { return max(d.Paid-d.Minimum, 0) }

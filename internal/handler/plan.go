@@ -101,6 +101,40 @@ func (h *Handler) MarkMonth(w http.ResponseWriter, r *http.Request) {
 	redirectPlan(w, r, action, month, "")
 }
 
+// MarkDebt handles Paid, Skip and Undo from one debt's menu in a month.
+func (h *Handler) MarkDebt(w http.ResponseWriter, r *http.Request) {
+	month, ok := monthParam(w, r)
+	if !ok {
+		return
+	}
+	id, err := idParam(r)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	action := chi.URLParam(r, "action")
+	switch action {
+	case "paid":
+		err = h.plans.MarkDebt(r.Context(), month, id, debt.MonthPaid)
+	case "skip":
+		err = h.plans.MarkDebt(r.Context(), month, id, debt.MonthSkipped)
+	case "undo":
+		err = h.plans.UndoDebt(r.Context(), month, id)
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		h.renderPlan(w, r, statusFor(err), pages.PlanData{Error: h.userMessage(err)})
+		return
+	}
+	q := url.Values{"msg": {"debt-" + action}, "m": {pages.MonthParam(month)}}
+	if d, err := h.debts.Get(r.Context(), id); err == nil {
+		q.Set("name", d.Name)
+	}
+	http.Redirect(w, r, "/?"+q.Encode(), http.StatusSeeOther)
+}
+
 // EditMonthPage shows the plan with a month's edit-payment dialog open.
 func (h *Handler) EditMonthPage(w http.ResponseWriter, r *http.Request) {
 	month, ok := monthParam(w, r)
@@ -128,8 +162,12 @@ func (h *Handler) editForm(r *http.Request, month time.Time) (pages.EditForm, er
 		return form, err
 	}
 	mins := map[int64]debt.Money{}
+	roundUp := h.preferences(r).RoundUp
 	for _, d := range debts {
 		mins[d.ID] = d.MinimumPayment
+		if roundUp {
+			mins[d.ID] = debt.UpToDollar(d.MinimumPayment) // as the plan pays it
+		}
 	}
 	for _, m := range tp.Months {
 		if !m.Month.Equal(month) || !m.Upcoming() {
@@ -240,6 +278,11 @@ func (h *Handler) renderPlan(w http.ResponseWriter, r *http.Request, status int,
 	}
 	data.Setup.MinTotal = tp.MinimumTotal
 	data.Setup.Locked = tp.Set && tp.MarkedCount > 0
+	// "Fix my plan" on a promo warning: point at the monthly payment and
+	// suggest the extra that clears the purchases in time.
+	if data.Dialog == "setup" && r.URL.Query().Get("fix") == "promo" {
+		data.Setup.Fix = pages.NewPromoFix(tp.PromoMisses, tp.PromoFix, tp.MonthlyBudget-tp.MinimumTotal, tp.MinimumTotal)
+	}
 	data.Setup.Months = monthOptions(tp.Start)
 	if data.Dialog == "edit" {
 		for _, m := range tp.Months {
@@ -299,6 +342,14 @@ func redirectPlan(w http.ResponseWriter, r *http.Request, msg string, month time
 	http.Redirect(w, r, "/?"+q.Encode(), http.StatusSeeOther)
 }
 
+// debtLabel is the debt named in a notice, or a fallback.
+func debtLabel(q url.Values) string {
+	if n := q.Get("name"); n != "" {
+		return n
+	}
+	return "The debt"
+}
+
 func planNotice(r *http.Request) string {
 	q := r.URL.Query()
 	label := ""
@@ -312,6 +363,12 @@ func planNotice(r *http.Request) string {
 		return label + " skipped. Interest added and the plan moved back a month."
 	case "undo":
 		return label + " set back to upcoming."
+	case "debt-paid":
+		return debtLabel(q) + " marked paid for " + label + "."
+	case "debt-skip":
+		return debtLabel(q) + " skipped for " + label + ". Its interest was added."
+	case "debt-undo":
+		return debtLabel(q) + " set back to upcoming for " + label + "."
 	case "edited":
 		return label + " payment changed to " + q.Get("amount") + ". The rest of the plan was updated."
 	case "reset":

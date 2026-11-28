@@ -263,15 +263,15 @@ func (r *settingsRepo) Save(ctx context.Context, s debt.Settings) error {
 
 func (r *settingsRepo) Preferences(ctx context.Context) (debt.Preferences, error) {
 	var p debt.Preferences
-	err := r.db.QueryRowContext(ctx, `SELECT theme, expand_current, notice_seconds FROM settings WHERE id = 1`).
-		Scan(&p.Theme, &p.ExpandCurrent, &p.NoticeSeconds)
+	err := r.db.QueryRowContext(ctx, `SELECT theme, expand_current, notice_seconds, round_up FROM settings WHERE id = 1`).
+		Scan(&p.Theme, &p.ExpandCurrent, &p.NoticeSeconds, &p.RoundUp)
 	return p, err
 }
 
 func (r *settingsRepo) SavePreferences(ctx context.Context, p debt.Preferences) error {
 	_, err := r.db.ExecContext(ctx,
-		`UPDATE settings SET theme = ?, expand_current = ?, notice_seconds = ? WHERE id = 1`,
-		string(p.Theme), p.ExpandCurrent, p.NoticeSeconds)
+		`UPDATE settings SET theme = ?, expand_current = ?, notice_seconds = ?, round_up = ? WHERE id = 1`,
+		string(p.Theme), p.ExpandCurrent, p.NoticeSeconds, p.RoundUp)
 	return err
 }
 

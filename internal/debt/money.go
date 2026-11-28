@@ -82,3 +82,11 @@ func MonthlyInterest(balance Money, apr float64) Money {
 	v := float64(balance) * apr / 1200
 	return Money(math.Round(math.Round(v*1e6) / 1e6))
 }
+
+// UpToDollar rounds an amount up to whole dollars ($62.39 becomes $63.00).
+func UpToDollar(m Money) Money {
+	if m <= 0 {
+		return m
+	}
+	return (m + 99) / 100 * 100
+}

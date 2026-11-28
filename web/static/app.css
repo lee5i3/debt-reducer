@@ -477,6 +477,12 @@ span.pill { cursor: default; }
 .menu-item.is-skipped { color: var(--warn); }
 .menu-note { margin: 4px 10px 6px; font-size: 12px; color: var(--muted); }
 
+/* A debt's own Paid / Skip pill inside an open month. */
+.pill.small { min-height: 28px; padding: 0 10px; font-size: 12px; gap: 4px; }
+.pill.is-mark { color: var(--soft); background: var(--raised); }
+.debt-menu .menu { top: 34px; }
+.debt-cell .role { margin-left: 4px; }
+
 .setup-panel { max-width: 520px; margin-top: 20px; }
 .setup-actions { margin-top: 16px; }
 
@@ -761,6 +767,19 @@ label.check-row { flex-direction: row; display: flex; align-items: flex-start; g
 .pay-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .budget-field:not(:has(input[name="pay"][value="extra"]:checked)) .pay-extra { display: none; }
 .pay-extra { flex: 1 1 160px; max-width: 220px; }
+.promo-misses { display: grid; gap: 10px; margin: 0 0 16px; }
+/* A promotional purchase the plan can't clear in time: a countdown strip. */
+.promo-alert { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px; border-radius: 12px; background: var(--warn-bg); border: 1px solid var(--warn); }
+.promo-alert-head { display: flex; justify-content: space-between; align-items: center; gap: 12px 16px; flex-wrap: wrap; }
+.promo-alert-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--warn); font-size: 16px; }
+.promo-alert-title .ph { font-size: 22px; }
+.promo-alert-date { padding: 3px 10px; border-radius: 99px; background: var(--warn); color: var(--warn-bg); font-size: 12px; font-weight: 600; }
+.button.promo-alert-fix { background: var(--warn); border-color: var(--warn); color: var(--warn-bg); }
+.button.promo-alert-fix:hover { filter: brightness(1.08); }
+.promo-alert-bar { display: flex; height: 10px; border-radius: 99px; overflow: hidden; background: var(--warn-border); }
+.promo-alert-bar span { background: var(--warn); }
+.promo-alert-figures { display: flex; justify-content: space-between; gap: 6px 16px; flex-wrap: wrap; font-size: 13px; color: var(--text); }
+.promo-alert-left { color: var(--warn); }
 .pay-note { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 8px 10px; border-radius: 8px; font-size: 13px; color: var(--warn); background: var(--warn-bg); border: 1px solid var(--warn-border); }
 
 /* Plan month: extra on top of a minimum gets its own line under the debt. */
@@ -781,3 +800,17 @@ button.banner-close .icon { font-size: 16px; }
 /* Sidebar summary: the plan's interest under the total owed. */
 .side-interest { font-size: 13px; color: var(--interest); font-variant-numeric: tabular-nums; }
 .debt-card .debt-main { padding-right: 36px; } /* room for the corner Active toggle */
+/* Plan setup opened from "Fix my plan": an amber tooltip under the monthly
+   payment, pointing at the extra box (or at "Min + extra" while Minimum is
+   picked), which gets an amber ring until the tip is used or closed. */
+.budget-field.is-fix:has(input[name="pay"][value="extra"]:checked) .pay-extra .money-input,
+.budget-field.is-fix:not(:has(input[name="pay"][value="extra"]:checked)) .segmented label:has(input[value="extra"]) {
+  outline: 2px solid var(--warn); outline-offset: 2px; box-shadow: 0 0 0 6px color-mix(in srgb, var(--warn) 18%, transparent); border-radius: 8px; color: var(--warn);
+}
+.fix-tip { position: relative; display: flex; flex-direction: column; gap: 10px; max-width: 360px; margin-top: 10px; padding: 12px 14px; border-radius: 10px; background: var(--warn); color: var(--warn-bg); font-size: 13px; line-height: 1.45; box-shadow: 0 10px 24px var(--shadow); }
+.fix-tip::before { content: ""; position: absolute; top: -7px; left: 150px; width: 14px; height: 14px; background: var(--warn); transform: rotate(45deg); }
+.budget-field:has(input[name="pay"][value="extra"]:checked) .fix-tip::before { left: 240px; }
+.fix-tip strong { display: block; margin-bottom: 2px; }
+.fix-tip-actions { display: flex; align-items: center; gap: 14px; }
+.fix-tip .fix-tip-add { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--warn-bg); background: var(--warn-bg); color: var(--warn); font-size: 13px; }
+.fix-tip .fix-tip-dismiss { padding: 8px 4px; border: 0; background: none; color: var(--warn-bg); font-size: 13px; text-decoration: underline; }

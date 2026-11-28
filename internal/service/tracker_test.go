@@ -12,9 +12,10 @@ import (
 )
 
 type fixture struct {
-	plans PlanService
-	debts repository.DebtRepository
-	ctx   context.Context
+	plans    PlanService
+	debts    repository.DebtRepository
+	settings repository.SettingsRepository
+	ctx      context.Context
 }
 
 func newFixture(t *testing.T) fixture {
@@ -25,7 +26,8 @@ func newFixture(t *testing.T) fixture {
 	}
 	t.Cleanup(func() { db.Close() })
 	debts := repository.NewDebtRepository(db)
-	ps := NewPlanService(debts, repository.NewSettingsRepository(db), repository.NewPlanRepository(db), debt.NewCalculator()).(*planService)
+	settings := repository.NewSettingsRepository(db)
+	ps := NewPlanService(debts, settings, repository.NewPlanRepository(db), debt.NewCalculator()).(*planService)
 	ps.now = func() time.Time { return time.Date(2026, time.November, 21, 0, 0, 0, 0, time.Local) }
 	ctx := context.Background()
 	for _, d := range []debt.Debt{
@@ -36,7 +38,7 @@ func newFixture(t *testing.T) fixture {
 			t.Fatal(err)
 		}
 	}
-	return fixture{plans: ps, debts: debts, ctx: ctx}
+	return fixture{plans: ps, debts: debts, settings: settings, ctx: ctx}
 }
 
 // balances is what's left on each debt, worked out from the plan.

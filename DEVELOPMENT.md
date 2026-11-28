@@ -51,6 +51,12 @@ The desktop app passes `-db` itself: the folder chosen under Settings › Data
 folder by default. `DEBT_REDUCER_DB` overrides it, which is handy for testing
 with a scratch database.
 
+`make desktop` (an unpackaged run) uses `data/desktop/` as its user data
+folder, so its database, config, log and window size stay apart from an
+installed copy, and both can run at once. `make desktop DESKTOP_DB=path.db`
+runs it on another database (moving the data folder under Settings is off
+then, as with `DEBT_REDUCER_DB`).
+
 ## Versions
 
 Versions come from git tags (`v1.2.3`) and commit messages. On every build,

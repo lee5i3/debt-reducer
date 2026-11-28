@@ -28,6 +28,9 @@ func replay(debts []debt.Debt, marked []debt.MonthRecord) (map[int64]debt.Debt, 
 	history := make([][]debt.MonthDebt, len(marked))
 	for i, m := range marked {
 		for _, row := range m.Debts {
+			if row.Status == "" {
+				row.Status = m.Status // stored before debts were marked one by one
+			}
 			d, ok := left[row.DebtID]
 			if !ok || m.Month.Before(FirstOfMonth(d.StartDate)) {
 				// A deleted debt, or a month before its starting amount:
@@ -36,7 +39,7 @@ func replay(debts []debt.Debt, marked []debt.MonthRecord) (map[int64]debt.Debt, 
 				continue
 			}
 			var r debt.MonthDebt
-			left[d.ID], r = applyRecorded(d, m.Status, row)
+			left[d.ID], r = applyRecorded(d, row.Status, row)
 			history[i] = append(history[i], r)
 		}
 	}
@@ -53,7 +56,7 @@ func applyRecorded(d debt.Debt, status string, row debt.MonthDebt) (debt.Debt, d
 		paid = 0
 	}
 	d.Balance = max(before+interest-paid, 0)
-	payPromos(&d, paid-interest)
+	d.PayPromos(paid - interest)
 
 	role := row.Role
 	switch {
@@ -66,28 +69,7 @@ func applyRecorded(d debt.Debt, status string, row debt.MonthDebt) (debt.Debt, d
 	}
 	return d, debt.MonthDebt{
 		DebtID: d.ID, Name: d.Name, Before: before, Interest: interest,
-		Paid: paid, Minimum: min(row.Minimum, paid), Left: d.Balance, Role: role,
-	}
-}
-
-// payPromos takes principal off a promotional account's purchases, earliest
-// expiring first (they're stored in that order). Negative principal (interest
-// added) goes on the last purchase.
-func payPromos(d *debt.Debt, principal debt.Money) {
-	if len(d.Promos) == 0 || principal == 0 {
-		return
-	}
-	if principal < 0 {
-		d.Promos[len(d.Promos)-1].Remaining -= principal
-		return
-	}
-	for i := range d.Promos {
-		take := min(d.Promos[i].Remaining, principal)
-		d.Promos[i].Remaining -= take
-		principal -= take
-		if principal == 0 {
-			return
-		}
+		Paid: paid, Minimum: min(row.Minimum, paid), Left: d.Balance, Role: role, Status: status,
 	}
 }
 
