@@ -1,0 +1,35 @@
+# User guide for Debt Reducer, published to GitHub Pages by
+# .github/workflows/pages.yml when a release is published as Latest.
+#
+# Preview locally (needs Ruby):
+#   gem install bundler jekyll github-pages
+#   jekyll serve --source docs
+title: Debt Reducer
+description: Pay off your debts the fastest, cheapest way, and stick to the plan month by month.
+url: https://lee5i3.github.io
+baseurl: /debt-reducer
+
+remote_theme: just-the-docs/just-the-docs@v0.12.0
+plugins:
+  - jekyll-remote-theme
+  - jekyll-relative-links
+
+# Matches the app's default dark theme.
+color_scheme: dark
+
+search_enabled: true
+heading_anchors: true
+
+aux_links:
+  Download: https://github.com/lee5i3/debt-reducer/releases/latest
+  GitHub: https://github.com/lee5i3/debt-reducer
+aux_links_new_tab: true
+
+back_to_top: true
+back_to_top_text: Back to top
+
+footer_content: Debt Reducer runs on your computer. Nothing you enter is sent anywhere.
+
+relative_links:
+  enabled: true
+  collections: false

@@ -1,0 +1,104 @@
+# Publish the user guide (docs/) to GitHub Pages.
+#
+# The site always matches the release people download: it's built from the
+# Latest release's tag, and only when that release changes. Publishing a
+# draft from release.yml (or choosing "Set as the latest release" on one)
+# deploys the docs as they were at that tag. Pre-releases and older releases
+# leave the site alone.
+#
+# Run it by hand (Actions > Pages > Run workflow) to rebuild the site from
+# the current Latest release, for example after a failed deploy.
+#
+# The github-pages environment must allow deployments from v* tags, since a
+# release event runs on its tag (Settings > Environments > github-pages >
+# Deployment branches and tags).
+
+name: Pages
+
+on:
+  release:
+    # released: a release is published (not a draft or pre-release), or a
+    # pre-release becomes a full release. edited: covers "Set as the latest
+    # release" on an existing one. Anything that isn't Latest is skipped below.
+    types: [released, edited]
+  workflow_dispatch:
+
+# Read-only by default; only the deploy job below can write to Pages.
+permissions:
+  contents: read
+
+# One deploy at a time; a newer release waits for the one in progress rather
+# than cancelling it halfway.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  latest:
+    name: Find the Latest release
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.latest.outputs.tag }}
+    env:
+      # The gh CLI (preinstalled on the runner) uses these; no checkout needed.
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      # Empty when run by hand. Passed through env, not inlined, so a tag name
+      # can't inject shell code.
+      EVENT_TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - name: Check the release is Latest
+        id: latest
+        run: |
+          latest=$(gh api "repos/${GH_REPO}/releases/latest" --jq .tag_name)
+
+          if [ -n "$EVENT_TAG" ] && [ "$EVENT_TAG" != "$latest" ]; then
+            echo "::notice::${EVENT_TAG} isn't the Latest release (${latest}), so the site is left as it is."
+            echo "tag=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "Building the docs from ${latest}."
+          echo "tag=${latest}" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build the site
+    needs: latest
+    if: needs.latest.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    steps:
+      # The docs as they were in the release, not whatever is on main now.
+      - name: Check out the release
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.latest.outputs.tag }}
+          persist-credentials: false
+
+      # GitHub's own Jekyll build, the same one Pages uses for a branch. It
+      # reads docs/_config.yml (theme, base URL).
+      - name: Build with Jekyll
+        uses: actions/jekyll-build-pages@44a6e6beabd48582f863aeeb6cb2151cc1716697 # v1.0.13
+        with:
+          source: ./docs
+          destination: ./_site
+
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: ./_site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-24.04
+    # Deploying to Pages needs write access and an OIDC token for the deploy.
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

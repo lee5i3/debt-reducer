@@ -78,6 +78,33 @@ test('removeData deletes all three files and ignores missing ones', (t) => {
   data.removeData(db); // nothing left: no error
 });
 
+test('removeAllData deletes the database and backups in both folders, nothing else', (t) => {
+  const dir = tmp(t);
+  const own = path.join(dir, 'userData');
+  const chosen = path.join(dir, 'Dropbox');
+  writeDb(path.join(own, 'debt-reducer.db'), 'old');
+  writeDb(path.join(chosen, 'debt-reducer.db'), 'mine');
+  data.backup(path.join(chosen, 'debt-reducer.db'), new Date(2026, 10, 22, 9, 5, 7));
+  writeDb(path.join(chosen, 'debt-reducer.db'), 'mine');
+  fs.writeFileSync(path.join(own, 'config.json'), '{}');
+  fs.writeFileSync(path.join(chosen, 'taxes.xlsx'), 'not ours');
+  fs.writeFileSync(path.join(chosen, 'debt-reducer.db.notes'), 'not ours either');
+
+  const removed = data.removeAllData({ config: { dataDir: chosen }, defaultDir: own });
+
+  assert.equal(removed.length, 9); // 3 in the app's folder, 3 + 3 backup files in the chosen one
+  assert.deepEqual(fs.readdirSync(own), ['config.json'], 'the uninstaller removes the rest of userData');
+  assert.deepEqual(fs.readdirSync(chosen).sort(), ['debt-reducer.db.notes', 'taxes.xlsx']);
+});
+
+test('removeAllData skips a missing folder and a chosen folder that is the default', (t) => {
+  const dir = tmp(t);
+  writeDb(path.join(dir, 'debt-reducer.db'), 'x');
+  const removed = data.removeAllData({ config: { dataDir: path.join(dir, '.') }, defaultDir: dir });
+  assert.equal(removed.length, 3, 'the same folder is only cleared once');
+  assert.deepEqual(data.removeAllData({ config: { dataDir: path.join(dir, 'gone') }, defaultDir: path.join(dir, 'also-gone') }), []);
+});
+
 test('sameFile and lastChanged', (t) => {
   const dir = tmp(t);
   assert.ok(data.sameFile(path.join(dir, 'a', '..', 'x.db'), path.join(dir, 'x.db')));

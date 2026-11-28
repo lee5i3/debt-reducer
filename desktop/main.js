@@ -3,11 +3,13 @@
 // and works exactly like the web app. The database lives in the folder chosen
 // under Settings > Data (default: the app's data folder) unless
 // DEBT_REDUCER_DB says otherwise.
-const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, net, shell } = require('electron');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const data = require('./data');
+const update = require('./update');
 const { buildMenu, refreshMenu } = require('./menu');
 
 const exe = process.platform === 'win32' ? 'debt-reducer.exe' : 'debt-reducer';
@@ -224,12 +226,136 @@ async function changeDataFolder() {
   return {};
 }
 
+// messageBox shows a dialog over the window when there is one.
+const messageBox = (opts) => (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts));
+
+const megabytes = (bytes) => `${Math.round(bytes / 1024 / 1024)} MB`;
+
+let updating = false; // a check or download is under way
+
+// checkForUpdates (Help > Check for Updates) asks GitHub for the Latest
+// release. If it's newer, it offers to download the installer into the temp
+// folder and open it:
+//   Windows: the setup runs. When it gets to installing it finds Debt
+//            Reducer running, says so and offers to close it (OK), then
+//            removes the old version and installs the new one, keeping data.
+//   macOS:   the .dmg opens; the person drags the app into Applications.
+//   Linux:   there's no installer to run, so the release page opens.
+async function checkForUpdates() {
+  if (updating) {
+    await messageBox({ type: 'info', title: 'Debt Reducer', message: 'Already checking for updates', detail: 'The download shows on the taskbar icon.' });
+    return;
+  }
+  updating = true;
+  try {
+    await runUpdate();
+  } finally {
+    updating = false;
+    win?.setProgressBar(-1);
+  }
+}
+
+async function runUpdate() {
+  const current = app.getVersion();
+  let release;
+  try {
+    release = await update.latestRelease(net.fetch);
+  } catch (err) {
+    await messageBox({
+      type: 'error',
+      title: 'Debt Reducer',
+      message: 'Couldn\'t check for updates',
+      detail: `Check your internet connection and try again.\n\n${err.message}`,
+    });
+    return;
+  }
+
+  if (!release || !update.isNewer(release.version, current)) {
+    await messageBox({
+      type: 'info',
+      title: 'Debt Reducer',
+      message: 'You\'re up to date',
+      detail: `Debt Reducer ${current} is the latest version.`,
+    });
+    return;
+  }
+
+  const asset = update.installerAsset(release, process.platform, process.arch);
+  const how = !asset
+    ? 'Download it from the release page.'
+    : process.platform === 'win32'
+      ? `The installer (${megabytes(asset.size)}) downloads and starts. It closes Debt Reducer before it updates. Your debts and plan are kept.`
+      : `The new version (${megabytes(asset.size)}) downloads and opens. Drag Debt Reducer into Applications to replace this one. Your debts and plan are kept.`;
+  const { response } = await messageBox({
+    type: 'info',
+    title: 'Debt Reducer',
+    message: `Debt Reducer ${release.version} is available`,
+    detail: `You have ${current}.\n\n${how}`,
+    buttons: [asset ? 'Download and Install' : 'Open Release Page', 'What\'s New', 'Later'],
+    defaultId: 0,
+    cancelId: 2,
+    noLink: true,
+  });
+  if (response === 1 || (response === 0 && !asset)) {
+    shell.openExternal(release.url);
+    return;
+  }
+  if (response !== 0) return;
+
+  // A folder of its own in temp, emptied first so old downloads don't pile up.
+  const dir = path.join(os.tmpdir(), 'debt-reducer-update');
+  fs.rmSync(dir, { recursive: true, force: true });
+  let file;
+  try {
+    file = await update.download(net.fetch, asset, dir, (p) => win?.setProgressBar(p));
+  } catch (err) {
+    await messageBox({
+      type: 'error',
+      title: 'Debt Reducer',
+      message: 'The update couldn\'t be downloaded',
+      detail: `Try again later, or download it from the release page.\n\n${err.message}`,
+    });
+    return;
+  }
+  win?.setProgressBar(-1);
+
+  // openPath starts the setup (or mounts the .dmg) as its own process, so it
+  // keeps running when the installer closes this app.
+  const err = await shell.openPath(file);
+  if (err) {
+    await messageBox({
+      type: 'error',
+      title: 'Debt Reducer',
+      message: 'The installer couldn\'t be started',
+      detail: `It was downloaded to ${file}. Open it from there.\n\n${err}`,
+    });
+  }
+}
+
 // Only the app's own pages may use the desktop actions.
 function fromApp(e) {
   return inside(e.senderFrame?.url || '');
 }
 
-if (!app.requestSingleInstanceLock()) {
+// The Windows uninstaller runs `Debt Reducer.exe --remove-data` when the user
+// chooses to delete their data (desktop/build/installer.nsh). Only the app
+// knows where Settings > Data put the database, so it removes the database
+// there and exits without a window; the uninstaller then deletes userData.
+// It runs before the single-instance lock: the uninstaller has already
+// closed the app.
+const removingData = process.argv.includes('--remove-data');
+
+if (removingData) {
+  let code = 0;
+  try {
+    const removed = data.removeAllData({ config: data.loadConfig(configFile()), defaultDir: app.getPath('userData') });
+    console.log(`removed ${removed.length} file(s)`);
+  } catch (err) {
+    console.error(err);
+    code = 1;
+  }
+  app.exit(code);
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
@@ -249,7 +375,7 @@ if (!app.requestSingleInstanceLock()) {
       app.quit();
       return;
     }
-    buildMenu({ getWindow: () => win, getBase: () => base, openDataFolder, logFile: logFile() });
+    buildMenu({ getWindow: () => win, getBase: () => base, openDataFolder, checkForUpdates, logFile: logFile() });
     win = createWindow();
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) win = createWindow();

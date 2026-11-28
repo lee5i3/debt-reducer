@@ -78,6 +78,33 @@ function removeData(db) {
   for (const part of PARTS) fs.rmSync(db + part, { force: true });
 }
 
+// removeAllData deletes the database and its backups (debt-reducer.db,
+// -wal, -shm and .backup-* files) from the app's own folder and from the
+// folder chosen under Settings > Data. A chosen folder is the user's own
+// (Dropbox, say), so only Debt Reducer's files go, never the folder or
+// anything else in it. It returns the files it removed. The Windows
+// uninstaller uses it (through --remove-data) when asked to delete data.
+function removeAllData({ config, defaultDir }) {
+  const dirs = [defaultDir];
+  if (config.dataDir && !sameFile(config.dataDir, defaultDir)) dirs.push(config.dataDir);
+  const ours = (name) => PARTS.some((part) => name === DB_NAME + part) || name.startsWith(`${DB_NAME}.backup-`);
+  const removed = [];
+  for (const dir of dirs) {
+    let names;
+    try {
+      names = fs.readdirSync(dir);
+    } catch {
+      continue; // folder gone (unplugged drive, deleted): nothing to remove
+    }
+    for (const name of names.filter(ours)) {
+      const file = path.join(dir, name);
+      fs.rmSync(file, { force: true });
+      removed.push(file);
+    }
+  }
+  return removed;
+}
+
 function lastChanged(db) {
   try {
     return fs.statSync(db).mtime;
@@ -88,5 +115,5 @@ function lastChanged(db) {
 
 module.exports = {
   DB_NAME, dbIn, hasData, sameFile, loadConfig, saveConfig, dbPath,
-  backup, restore, copyData, removeData, lastChanged,
+  backup, restore, copyData, removeData, removeAllData, lastChanged,
 };
