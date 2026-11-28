@@ -6,8 +6,9 @@ const isMac = process.platform === 'darwin';
 
 // buildMenu sets the application menu. getWindow returns the main window
 // (or null), getBase the server's current URL (e.g. http://127.0.0.1:41234;
-// it changes when the data folder moves).
-function buildMenu({ getWindow, getBase, openDataFolder, logFile }) {
+// it changes when the data folder moves). checkForUpdates runs Help > Check
+// for Updates (main.js).
+function buildMenu({ getWindow, getBase, openDataFolder, checkForUpdates, logFile }) {
   const win = () => getWindow();
   const go = (p) => () => win()?.loadURL(getBase() + p);
 
@@ -107,6 +108,8 @@ function buildMenu({ getWindow, getBase, openDataFolder, logFile }) {
           const w = win();
           shell.openExternal(w ? w.webContents.getURL() : getBase() + '/');
         } },
+        { type: 'separator' },
+        { label: 'Check for Updates…', click: () => checkForUpdates() },
         ...(isMac ? [] : [{ type: 'separator' }, { label: 'About Debt Reducer', click: about }]),
       ],
     },

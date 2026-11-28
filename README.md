@@ -27,6 +27,9 @@ gets, how much interest you pay, and when each one is paid off.
 
 When a debt is paid off, its minimum payment rolls into the next one.
 
+The [user guide](https://lee5i3.github.io/debt-reducer/) walks through every
+page with screenshots.
+
 ## Install
 
 Download the latest version from the
@@ -88,17 +91,21 @@ backup).
 
 ## Update
 
-Download and install the new version the same way. Your data stays where it
-is and is updated automatically the first time the new version opens.
+Choose **Help › Check for Updates**. If there's a newer version, Debt Reducer
+offers to download and install it (on Windows the installer asks to close
+the running app, then updates it). Or download the new version from the
+Releases page and install it the same way. Your data stays where it is and
+is updated automatically the first time the new version opens.
 
 ## Uninstall
 
 - **Windows:** Settings › Apps › Installed apps › Debt Reducer › Uninstall.
+  It asks whether to delete your data too; the default keeps it.
 - **macOS:** drag Debt Reducer from Applications to the Trash.
 - **Linux:** delete the AppImage.
 
-Uninstalling doesn't delete your data. To remove it too, delete the data
-folder above (or the folder you chose in Settings).
+On macOS and Linux, uninstalling doesn't delete your data. To remove it too,
+delete the data folder above (or the folder you chose in Settings).
 
 ## Build from source
 
