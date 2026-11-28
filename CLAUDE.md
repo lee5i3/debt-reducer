@@ -53,7 +53,7 @@ make desktop-dist  # installers into bin/dist (PLATFORMS="--linux --win"; mac bu
 ## When a change is done
 
 1. Run `make lint test`. Fix anything that fails before going on
-2. Update the docs for anything a user can see or do differently: the user guide in `docs/` (the page for that screen, plus `how-it-works.md` for calculation changes), `README.md` for install, update or uninstall changes. Retake any screenshot in `docs/images/` the change makes wrong, from a throwaway demo database (`-db` in the scratchpad), never the real data; check that no personal paths or names show in it. Say in the summary which docs changed
+2. Update the docs for anything a user can see or do differently: the user guide in `docs/` (the page for that screen, plus `how-it-works.md` for calculation changes), `README.md` for install, update or uninstall changes. Retake any screenshot in `docs/images/` the change makes wrong, from a throwaway demo database (`-db` in the scratchpad), never the real data; check that no personal paths or names show in it. Build that server with the latest release's version (`-ldflags "-X github.com/lee5i3/debt-reducer/internal/version.Version=<x.y.z>"`) so the footer doesn't say "dev build". Say in the summary which docs changed
 3. Run `make restart` so the running app at http://localhost:8080 serves the new code. It replaces whatever is on the port (`go run`, `make run` or an earlier restart) and waits for `/healthz`
 4. If the restart fails, read `bin/debt-reducer.log`, fix the cause and restart again. Don't leave the app stopped
 5. Say in the summary that the app was restarted (or why it wasn't)
