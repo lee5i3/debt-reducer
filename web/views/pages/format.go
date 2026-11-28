@@ -12,6 +12,7 @@ import (
 	"github.com/a-h/templ"
 
 	"github.com/lee5i3/debt-reducer/internal/debt"
+	"github.com/lee5i3/debt-reducer/internal/service"
 )
 
 // DebtsData is the view model for the debts page and its dialogs.
@@ -25,6 +26,7 @@ type DebtsData struct {
 	TotalBalance debt.Money
 	MinimumTotal debt.Money
 	Notice       string
+	Primary      int64 // the debt paid off first (0: none)
 
 	// Dialog is the popup shown over the list: "", "form", "detail" or "delete".
 	Dialog string
@@ -151,7 +153,50 @@ type DebtDetail struct {
 	PlanSet      bool
 	PlanPayoff   time.Time // zero if the plan doesn't pay it off
 	PlanPayments int
+
+	// Primary is true when this is the debt paid off first; OtherPrimary
+	// names another debt that is, which turning this on would replace.
+	Primary      bool
+	OtherPrimary string
+	Strategy     string // the plan's strategy, e.g. "Avalanche"
+
+	// Payoff target ("Pay it off sooner"). Target is the saved one, and
+	// TargetMiss is set when the plan can't meet it. Editing shows the
+	// stepper: Sooner months before Preview.Natural (1..MaxSooner), with
+	// Preview what that target would do.
+	Target     *time.Time
+	TargetMiss *debt.PromoMiss
+	Editing    bool
+	Sooner     int
+	MaxSooner  int
+	Preview    *service.TargetPreview
 }
+
+// soonerURL is the details page with the stepper at k months sooner.
+func (x DebtDetail) soonerURL(k int) templ.SafeURL {
+	u := fmt.Sprintf("/debts/%d?sooner=%d", x.Debt.ID, k)
+	if x.Target != nil {
+		u += "&edit=1"
+	}
+	return templ.SafeURL(u)
+}
+
+// SoonerText is e.g. "3 months sooner".
+func (x DebtDetail) SoonerText() string {
+	return fmt.Sprintf("%d %s sooner", x.Sooner, plural(x.Sooner, "month", "months"))
+}
+
+// ariaBool is "true" or "false" for aria-checked and similar attributes.
+func ariaBool(b bool) string {
+	if b {
+		return "true"
+	}
+	return "false"
+}
+
+// CanBePrimary reports whether the debt can be paid off first: it's in the
+// plan and still owed.
+func (x DebtDetail) CanBePrimary() bool { return !x.Debt.Inactive && x.Debt.Balance > 0 }
 
 // MinimumInterest is the part of this month's minimum that goes to interest.
 func (x DebtDetail) MinimumInterest() debt.Money {

@@ -532,7 +532,7 @@ func TestPrioritizeTieBreaks(t *testing.T) {
 		{"minimum-only extra uses avalanche", []*account{acct("Lo", 100, 5), acct("Hi", 900, 20)}, MinimumOnly, Order{}, "Hi,Lo"},
 	}
 	for _, c := range cases {
-		if got := names(prioritize(c.accounts, c.s, c.o)); got != c.want {
+		if got := names(prioritize(c.accounts, c.s, c.o, 0)); got != c.want {
 			t.Errorf("%s: got %s, want %s", c.name, got, c.want)
 		}
 	}

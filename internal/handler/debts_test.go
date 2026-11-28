@@ -3,6 +3,7 @@ package handler_test
 import (
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -233,8 +234,8 @@ func TestSetDebtActive(t *testing.T) {
 	d := e.addDebt("Visa", 4500, 120, 24.99)
 
 	u := wantRedirect(t, e.postForm(debtPath(d.ID, "/active"), url.Values{}))
-	if u.Query().Get("msg") != "deactivated" || u.Query().Get("name") != "Visa" {
-		t.Fatalf("Location = %s", u)
+	if u.Path != debtPath(d.ID, "") || u.Query().Get("msg") != "deactivated" || u.Query().Get("name") != "Visa" {
+		t.Fatalf("Location = %s, want the debt's details", u)
 	}
 	if got, _ := e.debts.Get(e.ctx, d.ID); !got.Inactive {
 		t.Fatal("debt should be inactive")
@@ -252,6 +253,167 @@ func TestSetDebtActive(t *testing.T) {
 
 	wantStatus(t, e.postForm(debtPath(9999, "/active"), url.Values{"active": {"1"}}), http.StatusNotFound)
 	wantStatus(t, e.postForm("/debts/abc/active", url.Values{}), http.StatusNotFound)
+}
+
+func TestSetDebtPrimary(t *testing.T) {
+	e := newEnv(t)
+	visa := e.addDebt("Visa", 4500, 120, 24.99)
+	store := e.addDebt("Store", 300, 35, 18)
+	e.setupPlan(100)
+	primary := func() int64 {
+		t.Helper()
+		set, err := e.debts.Settings(e.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return set.Primary
+	}
+
+	// Off to start with: the switch offers to turn it on, no notes.
+	rec := e.get(debtPath(store.ID, ""))
+	wantBody(t, rec, "Pay this off first", `aria-checked="false"`, `name="primary" value="1"`)
+	wantNoBody(t, rec, "is your primary debt")
+
+	// Turning it on goes back to the details with a notice.
+	u := wantRedirect(t, e.postForm(debtPath(store.ID, "/primary"), url.Values{"primary": {"1"}}))
+	if u.Path != debtPath(store.ID, "") || u.Query().Get("msg") != "primary" || u.Query().Get("name") != "Store" {
+		t.Fatalf("Location = %s", u)
+	}
+	if primary() != store.ID {
+		t.Fatalf("primary = %d, want %d", primary(), store.ID)
+	}
+	rec = e.get(u.String())
+	wantBody(t, rec,
+		"Store is now your primary debt: it gets your extra money first.",
+		`aria-checked="true"`, `name="primary" value="0"`,
+		"Store is your primary debt. Once it's paid off, the extra money goes back to your Avalanche order.",
+		`<span class="primary-badge">Primary</span>`,
+	)
+	wantBody(t, e.get("/"), "Store first")
+
+	// Another debt's details say turning it on replaces Store.
+	wantBody(t, e.get(debtPath(visa.ID, "")), "Store is your primary debt now. Turning this on makes Visa primary instead.")
+
+	// Only one: making Visa primary replaces Store.
+	wantRedirect(t, e.postForm(debtPath(visa.ID, "/primary"), url.Values{"primary": {"1"}}))
+	if primary() != visa.ID {
+		t.Fatalf("primary = %d, want Visa (%d)", primary(), visa.ID)
+	}
+
+	// Turning off a debt that isn't primary changes nothing.
+	wantRedirect(t, e.postForm(debtPath(store.ID, "/primary"), url.Values{"primary": {"0"}}))
+	if primary() != visa.ID {
+		t.Fatal("turning off Store cleared Visa")
+	}
+
+	// Turning Visa off clears it.
+	u = wantRedirect(t, e.postForm(debtPath(visa.ID, "/primary"), url.Values{}))
+	if u.Query().Get("msg") != "not-primary" || primary() != 0 {
+		t.Fatalf("Location = %s, primary = %d", u, primary())
+	}
+	wantBody(t, e.get(u.String()), "Visa is no longer your primary debt.")
+
+	// Pausing the primary debt stops it being primary (it stays off when
+	// the debt comes back).
+	wantRedirect(t, e.postForm(debtPath(store.ID, "/primary"), url.Values{"primary": {"1"}}))
+	wantRedirect(t, e.postForm(debtPath(store.ID, "/active"), url.Values{}))
+	if primary() != 0 {
+		t.Fatalf("primary = %d after pausing it", primary())
+	}
+	// An inactive debt can't be primary, and its details don't offer it.
+	wantStatus(t, e.postForm(debtPath(store.ID, "/primary"), url.Values{"primary": {"1"}}), http.StatusBadRequest)
+	wantNoBody(t, e.get(debtPath(store.ID, "")), "Pay this off first")
+
+	// Deleting the primary debt clears it.
+	wantRedirect(t, e.postForm(debtPath(visa.ID, "/primary"), url.Values{"primary": {"1"}}))
+	wantRedirect(t, e.postForm(debtPath(visa.ID, "/delete"), nil))
+	if primary() != 0 {
+		t.Fatalf("primary = %d after deleting it", primary())
+	}
+
+	wantStatus(t, e.postForm(debtPath(9999, "/primary"), url.Values{"primary": {"1"}}), http.StatusNotFound)
+	wantStatus(t, e.postForm("/debts/abc/primary", url.Values{}), http.StatusNotFound)
+}
+
+func TestDebtPayoffTarget(t *testing.T) {
+	e := newEnv(t)
+	visa := e.addDebt("Visa", 4500, 120, 24.99)
+	store := e.addDebt("Store", 300, 35, 18)
+	e.setupPlan(100) // $255 a month
+	month := regexp.MustCompile(`name="month" value="(\d{4}-\d{2})"`)
+	target := func(id int64) *time.Time {
+		t.Helper()
+		d, err := e.debts.Get(e.ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d.PayoffBy
+	}
+
+	// Avalanche pays Store (18%) after Visa (24.99%), so a month sooner
+	// fits in the same monthly payment: Visa's extra moves to it.
+	rec := e.get(debtPath(store.ID, "?sooner=1"))
+	wantStatus(t, rec, http.StatusOK)
+	wantBody(t, rec, "Pay it off sooner", "1 month sooner", "Plan pays it", "Your monthly payment doesn't change", ">Pay it off by ")
+	m := month.FindStringSubmatch(rec.Body.String())
+	if m == nil {
+		t.Fatal("no target month in the form")
+	}
+
+	// Visa already gets all the extra, so sooner can't be done with $255:
+	// warn and offer the raise.
+	rec = e.get(debtPath(visa.ID, "?sooner=1"))
+	wantBody(t, rec, "Your plan can't pay it off by", "Raise my monthly payment by $", "Set it anyway")
+
+	// Save Store's.
+	u := wantRedirect(t, e.postForm(debtPath(store.ID, "/target"), url.Values{"month": {m[1]}}))
+	if u.Path != debtPath(store.ID, "") || u.Query().Get("msg") != "target" {
+		t.Fatalf("Location = %s", u)
+	}
+	goal, _ := time.ParseInLocation("2006-01", m[1], time.Local)
+	if got := target(store.ID); got == nil || !got.Equal(goal) {
+		t.Fatalf("PayoffBy = %v, want %s", got, m[1])
+	}
+	wantBody(t, e.get(u.String()), "Store will be paid off by "+goal.Format("January 2006"), "Target: paid off by")
+	wantBody(t, e.get("/"), "Store by "+goal.Format("Jan 2006"))
+	wantNoBody(t, e.get("/"), "your target is")
+
+	// Editing the debt keeps its target.
+	d, _ := e.debts.Get(e.ctx, store.ID)
+	d.PayoffBy = nil
+	if err := e.debts.Update(e.ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	if target(store.ID) == nil {
+		t.Fatal("editing the debt cleared its target")
+	}
+
+	// An unreachable target is kept, and the Plan page warns.
+	next := thisMonth().AddDate(0, 1, 0)
+	wantRedirect(t, e.postForm(debtPath(visa.ID, "/target"), url.Values{"month": {next.Format("2006-01")}}))
+	wantBody(t, e.get("/"), "Visa: your target is", "Paid off by "+next.Format("Jan 2006"), "left at the target", "Change target")
+	wantBody(t, e.get(debtPath(visa.ID, "")), "Your plan can't pay it off by "+next.Format("Jan 2006"), "Fix my plan")
+	// Raise my monthly payment: saves it and opens Plan setup with the fix.
+	u = wantRedirect(t, e.postForm(debtPath(visa.ID, "/target"), url.Values{"month": {next.Format("2006-01")}, "fix": {"1"}}))
+	if u.String() != "/plan/setup?fix=promo" {
+		t.Fatalf("Location = %s", u)
+	}
+	wantBody(t, e.get(u.String()), "Your target is "+next.Format("Jan 2006"))
+
+	// Remove it.
+	u = wantRedirect(t, e.postForm(debtPath(visa.ID, "/target"), url.Values{"month": {""}}))
+	if u.Query().Get("msg") != "no-target" || target(visa.ID) != nil {
+		t.Fatalf("Location = %s, target = %v", u, target(visa.ID))
+	}
+	wantBody(t, e.get(u.String()), "Visa&#39;s payoff target is removed.")
+
+	// A month already gone, a bad month, an inactive debt, an unknown debt.
+	wantStatus(t, e.postForm(debtPath(visa.ID, "/target"), url.Values{"month": {"2020-01"}}), http.StatusBadRequest)
+	wantStatus(t, e.postForm(debtPath(visa.ID, "/target"), url.Values{"month": {"soon"}}), http.StatusBadRequest)
+	wantRedirect(t, e.postForm(debtPath(visa.ID, "/active"), url.Values{}))
+	wantStatus(t, e.postForm(debtPath(visa.ID, "/target"), url.Values{"month": {m[1]}}), http.StatusBadRequest)
+	wantNoBody(t, e.get(debtPath(visa.ID, "")), "Pay it off sooner")
+	wantStatus(t, e.postForm(debtPath(9999, "/target"), url.Values{"month": {m[1]}}), http.StatusNotFound)
 }
 
 func TestDeleteDebt(t *testing.T) {

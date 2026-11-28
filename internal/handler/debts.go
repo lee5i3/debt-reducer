@@ -2,6 +2,7 @@ package handler
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"net/url"
@@ -55,7 +56,11 @@ func (h *Handler) DebtDetailPage(w http.ResponseWriter, r *http.Request) {
 		detail.SharePercent = int(math.Round(float64(d.Balance) / float64(total) * 100))
 	}
 	detail.PayoffMonths, detail.PayoffOK = h.planner.PayoffAtMinimum(d)
-	if tp, err := h.plans.Tracked(r.Context()); err == nil && tp.Set {
+	tp, err := h.plans.Tracked(r.Context())
+	if err == nil {
+		detail.Strategy = tp.Strategy.Label()
+	}
+	if err == nil && tp.Set {
 		detail.PlanSet = true
 		payments := 0
 		for _, m := range tp.Months {
@@ -72,8 +77,96 @@ func (h *Handler) DebtDetailPage(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
+		if detail.CanBePrimary() {
+			if err := h.payoffTarget(r, &detail, started.PayoffBy, tp); err != nil {
+				h.errorPage(w, r, "debts", err)
+				return
+			}
+		}
 	}
 	h.renderDebts(w, r, http.StatusOK, pages.DebtsData{Dialog: "detail", Detail: detail})
+}
+
+// payoffTarget fills in the "Pay it off sooner" part of a debt's details:
+// the saved target (and whether the plan meets it), or the stepper with a
+// preview of k months sooner than the plan pays it off now (?sooner=k;
+// ?edit=1 changes a saved target).
+func (h *Handler) payoffTarget(r *http.Request, x *pages.DebtDetail, target *time.Time, tp *service.TrackedPlan) error {
+	x.Target = target
+	for i, m := range tp.PromoMisses {
+		if m.Target && m.DebtID == x.Debt.ID {
+			x.TargetMiss = &tp.PromoMisses[i]
+		}
+	}
+	q := r.URL.Query()
+	x.Editing = target == nil || q.Get("edit") == "1"
+	next := tp.Next()
+	if !x.Editing || next == nil {
+		return nil
+	}
+	ctx := r.Context()
+	natural, err := h.plans.PreviewTarget(ctx, x.Debt.ID, time.Time{})
+	if err != nil || natural == nil || natural.Natural.IsZero() {
+		return err
+	}
+	x.MaxSooner = monthsBetween(next.Month, natural.Natural)
+	if x.MaxSooner < 1 {
+		x.Editing = false // paid off next month already: nothing sooner
+		return nil
+	}
+	k := 3
+	if target != nil {
+		k = monthsBetween(*target, natural.Natural)
+	}
+	if v, err := strconv.Atoi(q.Get("sooner")); err == nil {
+		k = v
+	}
+	x.Sooner = max(1, min(k, x.MaxSooner))
+	x.Preview, err = h.plans.PreviewTarget(ctx, x.Debt.ID, natural.Natural.AddDate(0, -x.Sooner, 0))
+	return err
+}
+
+// monthsBetween counts calendar months from a to b.
+func monthsBetween(a, b time.Time) int {
+	return (b.Year()-a.Year())*12 + int(b.Month()-a.Month())
+}
+
+// SetDebtTarget saves (or with an empty month clears) a debt's payoff
+// target. With fix=1 it goes on to Plan setup with the raise that meets it.
+func (h *Handler) SetDebtTarget(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	_ = r.ParseForm()
+	var month *time.Time
+	if v := r.PostFormValue("month"); v != "" {
+		t, perr := time.ParseInLocation("2006-01", v, time.Local)
+		if perr != nil {
+			h.errorPage(w, r, "debts", fmt.Errorf("%w: pick a month for the target", service.ErrInvalid))
+			return
+		}
+		month = &t
+	}
+	d, err := h.debts.Get(r.Context(), id)
+	if err == nil {
+		err = h.debts.SetPayoffBy(r.Context(), id, month)
+	}
+	if err != nil {
+		h.errorPage(w, r, "debts", err)
+		return
+	}
+	if month != nil && r.PostFormValue("fix") == "1" {
+		http.Redirect(w, r, "/plan/setup?fix=promo", http.StatusSeeOther)
+		return
+	}
+	q := url.Values{"msg": {"no-target"}, "name": {d.Name}}
+	if month != nil {
+		q.Set("msg", "target")
+		q.Set("m", month.Format("2006-01"))
+	}
+	http.Redirect(w, r, "/debts/"+strconv.FormatInt(id, 10)+"?"+q.Encode(), http.StatusSeeOther)
 }
 
 // EditDebtPage shows the list with the edit dialog open.
@@ -235,6 +328,23 @@ func (h *Handler) renderDebts(w http.ResponseWriter, r *http.Request, status int
 		}
 		data.TotalBalance += d.Balance
 		active = append(active, d)
+	}
+	set, err := h.debts.Settings(r.Context())
+	if err != nil {
+		h.errorPage(w, r, "debts", err)
+		return
+	}
+	// The primary debt counts while it's in the plan and still owed.
+	for _, d := range active {
+		if d.ID == set.Primary && d.Balance > 0 {
+			data.Primary = d.ID
+			if data.Dialog == "detail" && d.ID != data.Detail.Debt.ID {
+				data.Detail.OtherPrimary = d.Name
+			}
+		}
+	}
+	if data.Dialog == "detail" {
+		data.Detail.Primary = data.Primary != 0 && data.Primary == data.Detail.Debt.ID
 	}
 	data.Shell = h.shell(r, "debts")
 	data.Query = strings.TrimSpace(r.URL.Query().Get("q"))
@@ -521,6 +631,32 @@ func parseDebtForm(r *http.Request) (pages.DebtForm, debt.Debt, bool) {
 	return f, d, true
 }
 
+// SetDebtPrimary makes a debt the one paid off first, or stops it being
+// that, and goes back to its details.
+func (h *Handler) SetDebtPrimary(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	_ = r.ParseForm()
+	on := r.PostFormValue("primary") == "1"
+	d, err := h.debts.Get(r.Context(), id)
+	if err == nil {
+		err = h.debts.SetPrimary(r.Context(), id, on)
+	}
+	if err != nil {
+		h.errorPage(w, r, "debts", err)
+		return
+	}
+	msg := "not-primary"
+	if on {
+		msg = "primary"
+	}
+	q := url.Values{"msg": {msg}, "name": {d.Name}}
+	http.Redirect(w, r, "/debts/"+strconv.FormatInt(id, 10)+"?"+q.Encode(), http.StatusSeeOther)
+}
+
 // SetDebtActive puts a debt in the plan and Simulate, or leaves it out.
 func (h *Handler) SetDebtActive(w http.ResponseWriter, r *http.Request) {
 	id, err := idParam(r)
@@ -542,5 +678,7 @@ func (h *Handler) SetDebtActive(w http.ResponseWriter, r *http.Request) {
 	if active {
 		msg = "activated"
 	}
-	redirectWithNotice(w, r, msg, d.Name)
+	// Back to the debt's details, where the switch is.
+	q := url.Values{"msg": {msg}, "name": {d.Name}}
+	http.Redirect(w, r, "/debts/"+strconv.FormatInt(id, 10)+"?"+q.Encode(), http.StatusSeeOther)
 }

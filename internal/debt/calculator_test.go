@@ -203,6 +203,140 @@ func TestCustomOrder(t *testing.T) {
 	}
 }
 
+func TestPrimaryDebtGetsTheExtraFirst(t *testing.T) {
+	// Car: 8000 @ 6.5%, Visa: 4500 @ 24.99%, Store: 900 @ 18%.
+	debts := sampleDebts()
+	for i := range debts {
+		debts[i].ID = int64(i + 1)
+	}
+	plan := func(first int64) *Plan {
+		p, err := NewCalculator().Plan(PlanRequest{Debts: debts, MonthlyBudget: FromDollars(800), Strategy: Avalanche, First: first, StartDate: start})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if got := plan(0).Debts[0].Name; got != "Visa" {
+		t.Fatalf("avalanche pays off %s first, want Visa", got)
+	}
+
+	// The car loan as primary: it gets the $395 extra in month one, and is
+	// paid off first even though it has the lowest rate.
+	car := plan(1)
+	for _, pay := range car.Schedule[0].Payments {
+		if pay.Debt == "Car" && pay.Amount != FromDollars(250+395) {
+			t.Errorf("car paid %s in month one, want $645.00", pay.Amount)
+		}
+	}
+	if got := car.Debts[0].Name; got != "Car" {
+		t.Errorf("first paid off %s, want Car", got)
+	}
+	// Then the strategy's order takes over: Visa (24.99%) before Store (18%).
+	if got := car.Debts[1].Name; got != "Visa" {
+		t.Errorf("second paid off %s, want Visa", got)
+	}
+	if car.TotalInterest <= plan(0).TotalInterest {
+		t.Errorf("paying the low-rate car first should cost more interest: %s vs %s", car.TotalInterest, plan(0).TotalInterest)
+	}
+
+	// A primary that isn't in the plan (inactive, paid off) changes nothing.
+	if got, want := plan(99).TotalInterest, plan(0).TotalInterest; got != want {
+		t.Errorf("unknown primary changed the plan: %s vs %s", got, want)
+	}
+}
+
+func TestPayoffTarget(t *testing.T) {
+	// Car: 8000 @ 6.5% is paid off last under avalanche.
+	plan := func(target *time.Time) *Plan {
+		t.Helper()
+		debts := sampleDebts()
+		for i := range debts {
+			debts[i].ID = int64(i + 1)
+		}
+		debts[0].PayoffBy = target
+		p, err := NewCalculator().Plan(PlanRequest{Debts: debts, MonthlyBudget: FromDollars(800), Strategy: Avalanche, StartDate: start})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	carPayoff := func(p *Plan) time.Time {
+		for _, d := range p.Debts {
+			if d.Name == "Car" {
+				return d.PayoffDate
+			}
+		}
+		t.Fatal("no car")
+		return time.Time{}
+	}
+	monthOf := func(d time.Time) time.Time { return time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, time.Local) }
+
+	base := plan(nil)
+	natural := monthOf(carPayoff(base))
+
+	// Six months sooner: met from the same $800, no warning.
+	goal := natural.AddDate(0, -6, 0)
+	met := plan(&goal)
+	if got := carPayoff(met); !got.Before(goal.AddDate(0, 1, 0)) {
+		t.Errorf("car paid off %s, want by %s", got.Format("Jan 2006"), goal.Format("Jan 2006"))
+	}
+	if len(met.PromoMisses) != 0 {
+		t.Errorf("met target should not warn: %+v", met.PromoMisses)
+	}
+	for _, m := range met.Schedule {
+		if m.TotalPaid > FromDollars(800) {
+			t.Fatalf("month %d paid %s, over the $800 budget", m.Number, m.TotalPaid)
+		}
+	}
+	// The car got more than its minimum in month one (before Visa's extra).
+	for _, pay := range met.Schedule[0].Payments {
+		if pay.Debt == "Car" && pay.Amount <= FromDollars(250) {
+			t.Errorf("car paid %s in month one, want more than its $250 minimum", pay.Amount)
+		}
+	}
+
+	// Three months from now can't be met with $800: a Target miss, paying
+	// what it can.
+	soon := monthOf(start).AddDate(0, 3, 0)
+	short := plan(&soon)
+	if len(short.PromoMisses) != 1 {
+		t.Fatalf("want one miss, got %+v", short.PromoMisses)
+	}
+	m := short.PromoMisses[0]
+	if !m.Target || m.Debt != "Car" || !m.Ends.Equal(soon) || m.Left <= 0 || m.Owed != FromDollars(8000) || m.Payments < 1 {
+		t.Errorf("miss = %+v", m)
+	}
+
+	// A target after the plan already pays it off changes nothing.
+	late := natural.AddDate(0, 6, 0)
+	if got, want := plan(&late).TotalInterest, base.TotalInterest; got != want {
+		t.Errorf("late target changed the plan: %s vs %s", got, want)
+	}
+}
+
+func TestTargetDue(t *testing.T) {
+	// $1,200 at 0% over 12 payments: $100 each.
+	if got := targetDue(FromDollars(1200), 0, 12); got != FromDollars(100) {
+		t.Errorf("0%%: %s", got)
+	}
+	// The last payment is the whole balance.
+	if got := targetDue(12345, 24.99, 1); got != 12345 {
+		t.Errorf("last: %s", got)
+	}
+	// Paying the due every month (interest on what's left) clears it.
+	bal, apr, n := FromDollars(4761.08), 24.99, 12
+	for i := n; i >= 1; i-- {
+		bal -= targetDue(bal, apr, i)
+		if bal < 0 {
+			t.Fatalf("overpaid with %d to go", i)
+		}
+		bal += MonthlyInterest(bal, apr)
+	}
+	if bal > 0 {
+		t.Errorf("%s left after %d payments", bal, n)
+	}
+}
+
 func TestMinimumOnlyUsesOnlyAddedMoney(t *testing.T) {
 	req := PlanRequest{Debts: sampleDebts(), Strategy: MinimumOnly, StartDate: start}
 	plain, err := NewCalculator().Plan(req)

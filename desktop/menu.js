@@ -72,7 +72,8 @@ function buildMenu({ getWindow, getBase, openDataFolder, checkForUpdates, logFil
       submenu: [
         { id: 'plan', label: 'Plan', accelerator: 'CmdOrCtrl+1', click: go('/') },
         { id: 'simulate', label: 'Simulate', accelerator: 'CmdOrCtrl+2', click: go('/simulate') },
-        { label: 'Debts', accelerator: 'CmdOrCtrl+3', click: go('/debts') },
+        { id: 'reports', label: 'Reports', accelerator: 'CmdOrCtrl+3', click: go('/reports') },
+        { label: 'Debts', accelerator: 'CmdOrCtrl+4', click: go('/debts') },
         { type: 'separator' },
         {
           label: 'Back',
@@ -118,8 +119,8 @@ function buildMenu({ getWindow, getBase, openDataFolder, checkForUpdates, logFil
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-// refreshMenu greys out Plan, Simulate and Plan Setup while there are no
-// active debts, matching the sidebar. Called after every page load.
+// refreshMenu greys out Plan, Simulate, Reports and Plan Setup while there
+// are no active debts, matching the sidebar. Called after every page load.
 async function refreshMenu(base) {
   let canPlan = true;
   try {
@@ -130,7 +131,7 @@ async function refreshMenu(base) {
     return;
   }
   const menu = Menu.getApplicationMenu();
-  for (const id of ['plan', 'simulate', 'plan-setup']) {
+  for (const id of ['plan', 'simulate', 'reports', 'plan-setup']) {
     const item = menu?.getMenuItemById(id);
     if (item) item.enabled = canPlan;
   }

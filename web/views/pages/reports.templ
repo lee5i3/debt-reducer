@@ -1,0 +1,188 @@
+package pages
+
+import (
+	"github.com/lee5i3/debt-reducer/internal/debt"
+	"github.com/lee5i3/debt-reducer/internal/service"
+	"github.com/lee5i3/debt-reducer/web/views/components"
+	"strconv"
+)
+
+// reportsLayout is the frame every report shares: the list of reports on
+// the left, the open one on the right.
+templ reportsLayout(active string) {
+	<div class="reports">
+		<nav class="report-nav" aria-label="Reports">
+			<span class="stat-label">Reports</span>
+			for _, r := range reports {
+				<a href={ templ.SafeURL(r.Path) } class="report-link" aria-current={ components.Current(r.Path == active) }>
+					<strong>{ r.Title }</strong>
+					<span class="muted">{ r.About }</span>
+				</a>
+			}
+		</nav>
+		<section class="report-body">
+			{ children... }
+		</section>
+	</div>
+}
+
+templ DebtReportPage(d ReportData) {
+	@components.Layout(d.Shell, "Debt summary · Debt Reducer") {
+		@reportsLayout("/reports/debts") {
+			@debtReport(d)
+		}
+	}
+}
+
+templ debtReport(d ReportData) {
+	{{ r := d.Report }}
+	<div class="page-head">
+		<h1>Debt summary</h1>
+		<p class="muted">
+			As of { d.AsOf.Format("January 2, 2006") } · { strategyText(d.Strategy, d.Order) } · { r.MonthlyPayment.String() }/mo · { planDebtCount(len(r.Rows)) }
+		</p>
+	</div>
+	if !d.Plan.Set {
+		<p class="muted">Your plan isn't set up yet, so this uses your minimum payments. <a href="/">Set up your plan</a></p>
+	}
+	<section class="cards report-cards">
+		<div class="card">
+			<span class="label">Owed now</span>
+			<strong>{ r.Owed.String() }</strong>
+			<span class="muted">Started at { r.StartTotal.String() }</span>
+		</div>
+		<div class="card">
+			<span class="label">Interest to come</span>
+			<strong class="is-interest">{ r.InterestAhead.String() }</strong>
+			<span class="muted">{ r.InterestPaid.String() } paid so far</span>
+		</div>
+		<div class="card">
+			<span class="label">Total left to pay</span>
+			<strong>{ r.TotalToPay.String() }</strong>
+			<span class="muted">What's owed plus interest to come</span>
+		</div>
+		<div class="card hero">
+			<span class="label">Debt free</span>
+			<strong>{ monthLong(r.DebtFree) }</strong>
+			<span class="muted">{ paymentsLeftText(r.PaymentsToGo) } to go</span>
+		</div>
+	</section>
+	<div class="report-table" role="table" aria-label="Debts in your plan">
+		<div class="report-grid report-head" role="row">
+			<span role="columnheader">Debt</span>
+			<span role="columnheader" class="num">Owed</span>
+			<span role="columnheader" class="num">APR</span>
+			<span role="columnheader" class="num">Minimum</span>
+			<span role="columnheader" class="num">Paid off</span>
+			<span role="columnheader">Interest to come</span>
+			<span role="columnheader" class="num">Total to pay</span>
+		</div>
+		for _, row := range r.Rows {
+			@debtReportRow(row, r.MaxInterest())
+		}
+		<div class="report-grid report-total" role="row">
+			<span role="cell">Total · { strconv.Itoa(len(r.Rows)) } { plural(len(r.Rows), "debt", "debts") }</span>
+			<span role="cell" class="num">{ r.Owed.String() }</span>
+			<span role="cell"></span>
+			<span role="cell" class="num">{ r.MinimumTotal.String() }</span>
+			<span role="cell" class="num">{ monthShort(r.DebtFree) }</span>
+			<span role="cell" class="is-interest">{ r.InterestAhead.String() }</span>
+			<span role="cell" class="num">{ r.TotalToPay.String() }</span>
+		</div>
+	</div>
+	if len(r.Inactive) > 0 {
+		<p class="muted report-note">Not in your plan: { debtNames(r.Inactive) }, inactive.</p>
+	}
+	if len(r.PaidOff) > 0 {
+		<p class="muted report-note">Paid off: { debtNames(r.PaidOff) }.</p>
+	}
+}
+
+templ debtReportRow(row service.DebtReportRow, most debt.Money) {
+	<details class="report-row" role="rowgroup">
+		<summary class="report-grid" role="row">
+			<span role="cell" class="report-debt">
+				<span class="chevron">
+					@components.Icon("caret-right")
+				</span>
+				<span>
+					<strong>{ row.Debt.Name }</strong>
+					<span class="muted">
+						{ row.Debt.Type }
+						if row.Primary {
+							<span class="primary-badge">Primary</span>
+						}
+					</span>
+				</span>
+			</span>
+			<span role="cell" class="num strong">{ row.Owed.String() }</span>
+			<span role="cell" class="num muted">{ aprText(row.Debt) }</span>
+			<span role="cell" class="num muted">{ row.Debt.MinimumPayment.String() }</span>
+			<span role="cell" class="num">
+				if row.PaidOff.IsZero() {
+					<span class="muted">Not in the plan's months</span>
+				} else {
+					<strong>{ monthShort(row.PaidOff) }</strong>
+					<span class="muted cell-note">{ paymentsLeftText(row.Payments) }</span>
+				}
+			</span>
+			<span role="cell" class="report-interest">
+				<span class="is-interest">{ row.InterestAhead.String() }</span>
+				<span class="interest-bar" aria-hidden="true"><span style={ widthPercent(interestPct(row, most)) }></span></span>
+			</span>
+			<span role="cell" class="num">{ row.TotalToPay.String() }</span>
+		</summary>
+		<div class="report-details">
+			<dl class="report-facts">
+				<div>
+					<dt>Started at</dt>
+					<dd>{ row.Debt.Balance.String() }</dd>
+					<dd class="muted">{ date(row.Debt.StartDate) }</dd>
+				</div>
+				<div>
+					<dt>Paid so far</dt>
+					<dd>{ row.PaidSoFar.String() }</dd>
+					<dd class="muted">{ strconv.Itoa(row.MonthsPaid) } { plural(row.MonthsPaid, "month", "months") } marked</dd>
+				</div>
+				<div>
+					<dt>Interest paid</dt>
+					<dd>{ row.InterestPaid.String() }</dd>
+					<dd class="muted">so far</dd>
+				</div>
+				<div>
+					<dt>Next payment</dt>
+					<dd>{ row.NextPayment.String() }</dd>
+					<dd class="muted">{ nextPaymentNote(row) }</dd>
+				</div>
+				<div>
+					{{ when, why := extraFromText(row) }}
+					<dt>Gets extra money</dt>
+					<dd>{ when }</dd>
+					<dd class="muted">{ why }</dd>
+				</div>
+				<div>
+					<dt>Share of your debt</dt>
+					<dd>{ strconv.Itoa(row.SharePct) }%</dd>
+					<dd class="muted">of what you owe now</dd>
+				</div>
+				if row.Debt.PayoffBy != nil {
+					<div>
+						<dt>Payoff target</dt>
+						<dd>{ monthShort(*row.Debt.PayoffBy) }</dd>
+						<dd class="muted">set in Debts</dd>
+					</div>
+				}
+				for _, p := range row.Debt.Promos {
+					if p.Remaining > 0 {
+						<div>
+							<dt>Promotion</dt>
+							<dd>{ p.Remaining.String() }</dd>
+							<dd class="muted">by { date(p.Ends) }</dd>
+						</div>
+					}
+				}
+			</dl>
+			<a class="report-open" href={ debtURL(row.Debt.ID, "") }>Open in Debts</a>
+		</div>
+	</details>
+}

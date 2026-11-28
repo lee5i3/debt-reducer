@@ -103,7 +103,7 @@ templ SimulatePage(d SimData) {
 				<div class="title-row sim-table-head">
 					<div>
 						<h2>Every payment until paid off</h2>
-						<p class="muted section-hint">Highlighted rows are where the change applies. "Current plan" shows what you'd still owe without it.</p>
+						<p class="muted section-hint">Highlighted rows are where the change applies. Debts paid off that month are listed under it, with how much sooner than the current plan. "Current plan" shows what you'd still owe without the change, and when it pays debts off.</p>
 					</div>
 					if d.Set {
 						<form method="post" action="/simulate/apply">
@@ -135,11 +135,22 @@ templ SimulatePage(d SimData) {
 										if r.Note != "" {
 											<span class="muted cell-note">{ r.Note }</span>
 										}
+										for _, p := range r.Payoffs {
+											<span class="sim-payoff">
+												<span class="role is-paid">Paid off</span>
+												<span><strong>{ p.Name }</strong> <span class="muted">· { p.Diff() }</span></span>
+											</span>
+										}
 									</td>
 									<td class="num strong">{ r.Paid.String() }</td>
 									<td class="num muted">{ r.Interest.String() }</td>
 									<td class="num">{ r.Left.String() }</td>
-									<td class="num muted">{ r.BaseLeft.String() }</td>
+									<td class="num muted">
+										{ r.BaseLeft.String() }
+										for _, n := range r.BasePayoffs {
+											<span class="cell-note">{ n } paid off</span>
+										}
+									</td>
 								</tr>
 							}
 						</tbody>

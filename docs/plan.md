@@ -62,6 +62,9 @@ unmarked month.
 When a debt is paid off, its payment moves on to the next debt, so your
 monthly total stays the same and the payoff speeds up as you go.
 
+To pay one particular debt off before the rest, whatever the strategy, make
+it your [primary debt](debts.md#pay-one-debt-off-first-primary-debt).
+
 ## Month by month
 
 Each row is one month: the total payment, the interest charged, and what you
@@ -135,10 +138,20 @@ month back to what the plan worked out.
 
 If you have [promotional purchases](debts.md#promotional-purchases), the
 plan puts enough toward each one to clear it before its promotion ends. That
-money shows as **Extra to …** on the account.
+money shows as **Extra to …** on the account. A debt with a
+[payoff target](debts.md#pay-a-debt-off-sooner) is handled the same way: it
+gets what it needs each month to be paid off by its target month.
 
-If your monthly payment can't cover it, the Plan page shows a countdown for
-each promotion at risk: how many payments are left, how much will still be
-owed when it ends, and how much more a month would clear it. Choose **Fix my
-plan** to open Plan setup with that amount suggested, then **Add … extra** to
-use it, or **Not now** to leave the plan as it is.
+## Deadlines you can't meet
+
+If your monthly payment can't cover a promotion or a payoff target, the Plan
+page shows a countdown for each one at risk: how many payments are left, how
+much will still be owed at the deadline, and how much more a month would
+clear it.
+
+![A payoff target the plan can't meet](images/plan-target.png)
+
+Choose **Fix my plan** to open Plan setup with that amount suggested, then
+**Add … extra** to use it, or **Not now** to leave the plan as it is. For a
+payoff target, **Change target** opens the debt's details to pick a later
+month.

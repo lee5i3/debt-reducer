@@ -20,6 +20,10 @@ type Debt struct {
 	StartDate time.Time `json:"startDate"`
 	// Inactive debts stay on the list but are left out of the plan and Simulate.
 	Inactive bool `json:"inactive,omitempty"`
+	// PayoffBy is the month (its first day) the debt should be paid off by:
+	// the plan pays it enough each month to meet that, before the
+	// strategy's extra, and lists a PromoMiss (Target) when it can't.
+	PayoffBy *time.Time `json:"payoffBy,omitempty"`
 	// Promos are the purchases on a promotional purchase account, earliest
 	// expiring first. The debt's balance is the sum of what remains.
 	Promos []PromoItem `json:"promos,omitempty"`
@@ -264,6 +268,9 @@ type Settings struct {
 	Strategy Strategy `json:"strategy"`
 	// Order is used when Strategy is Custom.
 	Order Order `json:"order"`
+	// Primary is the debt paid off first (0: none). It gets the extra
+	// money before the strategy's order; set on its own, not by Save.
+	Primary int64 `json:"primaryDebtId,omitempty"`
 }
 
 // PlanRequest is the input to the calculator.
@@ -272,7 +279,11 @@ type PlanRequest struct {
 	MonthlyBudget Money // total available each month across all debts
 	Strategy      Strategy
 	Order         Order // used when Strategy is Custom
-	StartDate     time.Time
+	// First is the primary debt's ID (0: none): extra money goes to it
+	// before the strategy's order. Minimums and promotion deadlines still
+	// come first.
+	First     int64
+	StartDate time.Time
 	// Adjust, when set, returns the amount available in a period instead of
 	// MonthlyBudget (an edited month, or extra money in a simulation).
 	Adjust func(period int, budget Money) Money
@@ -280,6 +291,10 @@ type PlanRequest struct {
 	// that amount (capped at its balance) in place of its minimum. Money
 	// left over (a debt needing less) still goes by strategy.
 	Allocate func(period int) map[int64]Money
+	// Fixed, when it lists a debt for a period, pays it only its Allocate
+	// amount: no deadline top-up and no strategy extra (a debt already
+	// marked paid in a month under way).
+	Fixed func(period int) map[int64]bool
 	// RoundUp rounds the money that clears promotions in time up to whole
 	// dollars (round the debts' minimums before passing them in).
 	RoundUp bool

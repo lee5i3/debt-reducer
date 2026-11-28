@@ -139,6 +139,7 @@ func (h *Handler) SimulatePage(w http.ResponseWriter, r *http.Request) {
 	if data.ShowAll {
 		limit = len(changed.Schedule)
 	}
+	basePaidOff := payoffMonths(base)
 	for i, m := range changed.Schedule {
 		if i >= limit {
 			break
@@ -146,6 +147,21 @@ func (h *Handler) SimulatePage(w http.ResponseWriter, r *http.Request) {
 		row := pages.SimRow{Month: monthAt(i), Paid: m.TotalPaid, Interest: m.TotalInterest, Left: m.RemainingBalance}
 		if i < len(base.Schedule) {
 			row.BaseLeft = base.Schedule[i].RemainingBalance
+			for _, p := range base.Schedule[i].Payments {
+				if p.PaidOff {
+					row.BasePayoffs = append(row.BasePayoffs, p.Debt)
+				}
+			}
+		}
+		for _, p := range m.Payments {
+			if !p.PaidOff {
+				continue
+			}
+			sooner := 0
+			if at, ok := basePaidOff[p.DebtID]; ok {
+				sooner = at - i
+			}
+			row.Payoffs = append(row.Payoffs, pages.SimPayoff{Name: p.Debt, Sooner: sooner})
 		}
 		if x := in.extra(i); x > 0 {
 			row.Applies = true
@@ -160,6 +176,20 @@ func (h *Handler) SimulatePage(w http.ResponseWriter, r *http.Request) {
 		data.Rows = append(data.Rows, row)
 	}
 	h.render(w, r, http.StatusOK, pages.SimulatePage(data))
+}
+
+// payoffMonths maps each debt to the schedule index of the month its last
+// payment is made.
+func payoffMonths(p *debt.Plan) map[int64]int {
+	at := map[int64]int{}
+	for i, m := range p.Schedule {
+		for _, pay := range m.Payments {
+			if pay.PaidOff {
+				at[pay.DebtID] = i
+			}
+		}
+	}
+	return at
 }
 
 // extraTarget names the debt that the extra money reaches first in month i:

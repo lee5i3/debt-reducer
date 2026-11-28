@@ -23,7 +23,7 @@ and `BACKLOG.md`. Add any lasting decision to `MEMORY.md`.
 - Dependency injection: dig (`go.uber.org/dig`). Every constructor is registered in `internal/container/container.go`
 - Views: templ, pinned as a Go tool (`go tool templ`); generated `*_templ.go` files are git-ignored. `web/views` is split by role:
   - `web/views/components/` (package `components`): shared building blocks: app shell/`Layout` and `Shell`, `Modal`, `Alerts`, `Icon*`, `MoneyInput`
-  - `web/views/pages/` (package `pages`): one `.templ` per page (plan, simulate, debts, settings, error) plus its view models and formatting helpers
+  - `web/views/pages/` (package `pages`): one `.templ` per page (plan, simulate, reports, debts, settings, error) plus its view models and formatting helpers. Reports share `reportsLayout` (the list on the left); a new report gets its own `/reports/<name>` route and an entry in the `reports` list in `pages/reports.go`, and builds its data in `internal/service` from the tracked plan (see `SummarizeDebts`) so its totals match the Plan page
   - New reusable pieces go in `components` (exported); page-only markup stays in `pages`
 - Icons: Phosphor (https://phosphoricons.com), regular weight, vendored in `web/static/vendor/phosphor` (font + CSS, MIT). Use `@components.Icon("name")` or the named `components.Icon*` wrappers; don't hand-draw SVG icons
 - Storage: SQLite via `modernc.org/sqlite` (pure Go, `CGO_ENABLED=0`). Migrations are embedded SQL in `internal/storage/migrations/NNN_name.sql`
@@ -32,7 +32,7 @@ and `BACKLOG.md`. Add any lasting decision to `MEMORY.md`.
 
 ## Commands
 
-README.md is for people installing the app; developer docs go in DEVELOPMENT.md.
+README.md is for people installing the app; developer docs go in DEVELOPMENT.md. The user guide is Markdown in `docs/` (Jekyll, just-the-docs theme, screenshots in `docs/images/`), published to GitHub Pages by `.github/workflows/pages.yml` from the Latest release's tag, so doc changes go live with the next release. Keep it in step with the app (see "When a change is done").
 
 ```sh
 make init      # deps, data dir, templ generate
@@ -53,9 +53,10 @@ make desktop-dist  # installers into bin/dist (PLATFORMS="--linux --win"; mac bu
 ## When a change is done
 
 1. Run `make lint test`. Fix anything that fails before going on
-2. Run `make restart` so the running app at http://localhost:8080 serves the new code. It replaces whatever is on the port (`go run`, `make run` or an earlier restart) and waits for `/healthz`
-3. If the restart fails, read `bin/debt-reducer.log`, fix the cause and restart again. Don't leave the app stopped
-4. Say in the summary that the app was restarted (or why it wasn't)
+2. Update the docs for anything a user can see or do differently: the user guide in `docs/` (the page for that screen, plus `how-it-works.md` for calculation changes), `README.md` for install, update or uninstall changes. Retake any screenshot in `docs/images/` the change makes wrong, from a throwaway demo database (`-db` in the scratchpad), never the real data; check that no personal paths or names show in it. Say in the summary which docs changed
+3. Run `make restart` so the running app at http://localhost:8080 serves the new code. It replaces whatever is on the port (`go run`, `make run` or an earlier restart) and waits for `/healthz`
+4. If the restart fails, read `bin/debt-reducer.log`, fix the cause and restart again. Don't leave the app stopped
+5. Say in the summary that the app was restarted (or why it wasn't)
 
 `make restart` uses the real database (`data/debt-reducer.db`), and new migrations run on it at startup. If a migration changes existing data, test it on a copy first (`-db` in the scratchpad). The database runs in WAL mode: copy `debt-reducer.db` together with its `-wal` and `-shm` files, or the copy misses recent changes.
 
@@ -73,8 +74,8 @@ VS Code terminals set `ELECTRON_RUN_AS_NODE=1`, which makes Electron act as plai
 - Layering: handler → service → repository/calculator. Handlers don't touch `*sql.DB`
 - Validation errors wrap `service.ErrInvalid`. Handlers map errors to status codes in `statusFor` and never show internal error text to users
 - Schema changes are new migration files only. Never edit an applied migration
-- The Plan is saved and tracked (`service.PlanService`): history comes from marked months (`plan_months`, `plan_month_debts`), the rest is projected starting at the next unmarked month. A debt's stored balance is its starting amount as of its `start_date`; what's left is derived by replaying marked months from that month on (`internal/service/replay.go`). Marking Paid/Skip and Undo never change debts. A marked month keeps its recorded payment, interest and minimum (`plan_month_debts.minimum_cents`) when a debt is edited later. Marked months never gain debts: one that wasn't in a month (inactive then, reactivated or added later) stays out of it and joins the plan from the next unmarked month with the amount it had. Months are marked in order; only the latest can be undone
-- Plan and Simulate need at least one active debt: their routes sit behind `Handler.RequirePlan` (redirects to `/debts`), the sidebar greys them out (`Shell.CanPlan`), and the desktop menu does the same (`refreshMenu`). New plan/simulate routes go inside that group
+- The Plan is saved and tracked (`service.PlanService`): history comes from marked months (`plan_months`, `plan_month_debts`), the rest is projected starting at the next unmarked month. A debt's stored balance is its starting amount as of its `start_date`; what's left is derived by replaying marked months from that month on (`internal/service/replay.go`). Marking Paid/Skip and Undo never change debts. A marked month keeps its recorded payment, interest and minimum (`plan_month_debts.minimum_cents`) when a debt is edited later. Marked months never gain debts: one that wasn't in a month (inactive then, reactivated or added later) stays out of it and joins the plan from the next unmarked month with the amount it had. Months are marked in order; only the latest can be undone. In a month under way (some debts marked), marked-paid debts keep their recorded amount, skipped ones get nothing (their money isn't moved), and the rest of the month's money goes to the unmarked debts, so a plan change mid-month neither loses nor double-pays money (`project()` in `tracker.go`, `PlanRequest.Fixed`). Each month the calculator pays minimums, then deadlines (promotions ending, and payoff targets `Debt.PayoffBy` the plan would otherwise miss), then the primary debt, then the strategy's order
+- Plan, Simulate and Reports need at least one active debt: their routes sit behind `Handler.RequirePlan` (redirects to `/debts`), the sidebar greys them out (`Shell.CanPlan`), and the desktop menu does the same (`refreshMenu`). New plan/simulate routes go inside that group
 - The version comes from git tags: CI computes the next one from commit messages (`feat` in the message bumps minor, `BREAKING CHANGE` major, else patch) and passes `VERSION=`; locally `git describe` or `0.0.0-dev`. It's set at build time into `internal/version.Version` (and the desktop package version); the footer shows it
 - Paid-off debts keep a zero balance, and inactive debts (`Debt.Inactive`) stay listed but out of the plan. Anything that runs the calculator must leave both out (the calculator rejects balance 0)
 - After editing `.templ` files, run `make generate` (or `make dev`). If `templ fmt` reflows text, re-check that it kept the spacing you meant

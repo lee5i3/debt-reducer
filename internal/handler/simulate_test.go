@@ -39,6 +39,25 @@ func TestSimulateOneTime(t *testing.T) {
 	wantBody(t, rec, "Includes $5,000.00 one-time payment")
 }
 
+func TestSimulateShowsPayoffs(t *testing.T) {
+	e := newEnv(t)
+	e.addDebt("Visa", 4500, 120, 24.99)
+	e.addDebt("Store", 300, 35, 18)
+	e.setupPlan(100)
+
+	// $1,000 in the first month goes to Visa (highest APR): Visa is paid off
+	// 6 months sooner; Store, on its minimum either way, is paid off in the
+	// same month in both plans, so the current plan's column lists it too.
+	rec := e.get("/simulate?mode=one&amount=1,000&month=0&all=1")
+	wantStatus(t, rec, http.StatusOK)
+	wantBody(t, rec,
+		`<span class="role is-paid">Paid off</span>`,
+		`<strong>Visa</strong> <span class="muted">· 6 months sooner</span>`,
+		`<strong>Store</strong> <span class="muted">· same month</span>`,
+		`<span class="cell-note">Store paid off</span>`,
+	)
+}
+
 func TestSimulateMonthly(t *testing.T) {
 	e := newEnv(t)
 	e.addDebt("Visa", 4500, 120, 24.99)

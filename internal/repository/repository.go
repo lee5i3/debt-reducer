@@ -23,6 +23,9 @@ type DebtRepository interface {
 	Delete(ctx context.Context, id int64) error
 	// SetInactive leaves a debt out of (or puts it back in) the plan.
 	SetInactive(ctx context.Context, id int64, inactive bool) error
+	// SetPayoffBy sets the month a debt should be paid off by (nil clears
+	// it). Create and Update leave it alone.
+	SetPayoffBy(ctx context.Context, id int64, month *time.Time) error
 }
 
 // SettingsRepository stores the plan defaults.
@@ -32,6 +35,9 @@ type SettingsRepository interface {
 	Save(ctx context.Context, s debt.Settings) error
 	// SavePlanStart stores the plan's first month and starting total.
 	SavePlanStart(ctx context.Context, start time.Time, total debt.Money) error
+	// SetPrimary makes debt id the one paid off first (0: none). There is
+	// only ever one; deleting the debt clears it.
+	SetPrimary(ctx context.Context, id int64) error
 	// Preferences and SavePreferences hold the display settings.
 	Preferences(ctx context.Context) (debt.Preferences, error)
 	SavePreferences(ctx context.Context, p debt.Preferences) error
@@ -42,15 +48,22 @@ type debtRepo struct{ db *sql.DB }
 // NewDebtRepository is a dig constructor for DebtRepository.
 func NewDebtRepository(db *sql.DB) DebtRepository { return &debtRepo{db: db} }
 
-const debtColumns = `id, name, type, balance_cents, apr, minimum_payment_cents, due_day, term_ends, start_date, inactive`
+const debtColumns = `id, name, type, balance_cents, apr, minimum_payment_cents, due_day, term_ends, start_date, inactive, payoff_by`
 
 type scanner interface{ Scan(dest ...any) error }
 
 func scanDebt(s scanner) (debt.Debt, error) {
 	var d debt.Debt
-	var ends, start sql.NullString
-	if err := s.Scan(&d.ID, &d.Name, &d.Type, &d.Balance, &d.APR, &d.MinimumPayment, &d.DueDay, &ends, &start, &d.Inactive); err != nil {
+	var ends, start, by sql.NullString
+	if err := s.Scan(&d.ID, &d.Name, &d.Type, &d.Balance, &d.APR, &d.MinimumPayment, &d.DueDay, &ends, &start, &d.Inactive, &by); err != nil {
 		return d, err
+	}
+	if by.Valid && by.String != "" {
+		t, err := parseDate(by.String)
+		if err != nil {
+			return d, err
+		}
+		d.PayoffBy = &t
 	}
 	if start.Valid && start.String != "" {
 		t, err := parseDate(start.String)
@@ -223,12 +236,14 @@ func NewSettingsRepository(db *sql.DB) SettingsRepository { return &settingsRepo
 func (r *settingsRepo) Get(ctx context.Context) (debt.Settings, error) {
 	var s debt.Settings
 	var start sql.NullString
+	var primary sql.NullInt64
 	err := r.db.QueryRowContext(ctx,
-		`SELECT monthly_budget_cents, extra_cents, strategy, order_by, order_first, plan_start, start_total_cents FROM settings WHERE id = 1`).
-		Scan(&s.MonthlyBudget, &s.Extra, &s.Strategy, &s.Order.By, &s.Order.First, &start, &s.StartTotal)
+		`SELECT monthly_budget_cents, extra_cents, strategy, order_by, order_first, plan_start, start_total_cents, primary_debt_id FROM settings WHERE id = 1`).
+		Scan(&s.MonthlyBudget, &s.Extra, &s.Strategy, &s.Order.By, &s.Order.First, &start, &s.StartTotal, &primary)
 	if err != nil {
 		return s, err
 	}
+	s.Primary = primary.Int64
 	if start.Valid && start.String != "" {
 		t, err := parseDate(start.String)
 		if err != nil {
@@ -261,6 +276,15 @@ func (r *settingsRepo) Save(ctx context.Context, s debt.Settings) error {
 	return err
 }
 
+func (r *settingsRepo) SetPrimary(ctx context.Context, id int64) error {
+	var v any // NULL clears it
+	if id != 0 {
+		v = id
+	}
+	_, err := r.db.ExecContext(ctx, `UPDATE settings SET primary_debt_id = ? WHERE id = 1`, v)
+	return err
+}
+
 func (r *settingsRepo) Preferences(ctx context.Context) (debt.Preferences, error) {
 	var p debt.Preferences
 	err := r.db.QueryRowContext(ctx, `SELECT theme, expand_current, notice_seconds, round_up FROM settings WHERE id = 1`).
@@ -273,6 +297,15 @@ func (r *settingsRepo) SavePreferences(ctx context.Context, p debt.Preferences) 
 		`UPDATE settings SET theme = ?, expand_current = ?, notice_seconds = ?, round_up = ? WHERE id = 1`,
 		string(p.Theme), p.ExpandCurrent, p.NoticeSeconds, p.RoundUp)
 	return err
+}
+
+func (r *debtRepo) SetPayoffBy(ctx context.Context, id int64, month *time.Time) error {
+	res, err := r.db.ExecContext(ctx,
+		`UPDATE debts SET payoff_by = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, dateOrNull(month), id)
+	if err != nil {
+		return err
+	}
+	return requireRow(res)
 }
 
 func (r *debtRepo) SetInactive(ctx context.Context, id int64, inactive bool) error {

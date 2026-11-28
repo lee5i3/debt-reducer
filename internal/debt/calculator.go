@@ -3,6 +3,7 @@ package debt
 import (
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"time"
 )
@@ -70,7 +71,10 @@ type account struct {
 	order    int
 	promos   []PromoItem // what's left on each purchase, earliest expiring first
 	owed     []Money     // what each purchase owed when the plan started
-	set      []int       // periods whose payment was set (Allocate), oldest first
+	// targetEnd is the first day after the payoff target's month (zero:
+	// no target): payments dated before it count toward the target.
+	targetEnd time.Time
+	set       []int // periods whose payment was set (Allocate), oldest first
 }
 
 // openPayments counts the payments before end that the plan can still
@@ -98,16 +102,51 @@ func (a *account) openPayments(end, start time.Time) int {
 // promotional account gets what it needs to clear each purchase before it
 // expires (see promoDue), soonest deadline first. Purchases the budget
 // can't clear in time are listed in Plan.PromoMisses.
+//
+// A payoff target (Debt.PayoffBy) is a deadline too, but only where the
+// plan wouldn't meet it anyway: a target the plan already beats changes
+// nothing. Targets that need help get what clears the debt in time, after
+// the minimums and before the strategy; one the budget can't meet is listed
+// in Plan.PromoMisses (Target).
 func (c *Calculator) Plan(req PlanRequest) (*Plan, error) {
+	needs := map[int]bool{} // debts (by index) whose target the plan has to steer for
+	p, accounts, err := c.run(req, needs)
+	for err == nil {
+		added := false
+		for i, a := range accounts {
+			if a.PayoffBy != nil && !needs[i] && !a.paidOffBefore(a.PayoffBy) {
+				needs[i], added = true, true
+			}
+		}
+		if !added {
+			return p, nil
+		}
+		// Steering for these takes money from the others, which may now
+		// miss their own targets: run again until nothing more needs help.
+		p, accounts, err = c.run(req, needs)
+	}
+	return nil, err
+}
+
+// paidOffBefore reports whether the account was paid off by the end of the
+// given month.
+func (a *account) paidOffBefore(month *time.Time) bool {
+	end := time.Date(month.Year(), month.Month()+1, 1, 0, 0, 0, 0, time.Local)
+	return a.balance == 0 && a.payoff.Before(end)
+}
+
+// run simulates the plan, steering only for the payoff targets of the
+// debts in targets (by index).
+func (c *Calculator) run(req PlanRequest, targets map[int]bool) (*Plan, []*account, error) {
 	if len(req.Debts) == 0 {
-		return nil, ErrNoDebts
+		return nil, nil, ErrNoDebts
 	}
 	if !req.Strategy.Valid() {
-		return nil, fmt.Errorf("unknown strategy %q", req.Strategy)
+		return nil, nil, fmt.Errorf("unknown strategy %q", req.Strategy)
 	}
 	for _, d := range req.Debts {
 		if err := d.Validate(); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 
@@ -117,7 +156,7 @@ func (c *Calculator) Plan(req PlanRequest) (*Plan, error) {
 		budget = minTotal
 	}
 	if budget < minTotal {
-		return nil, fmt.Errorf("%w (budget %s, minimums %s)", ErrBudgetTooLow, budget, minTotal)
+		return nil, nil, fmt.Errorf("%w (budget %s, minimums %s)", ErrBudgetTooLow, budget, minTotal)
 	}
 
 	start := req.StartDate
@@ -138,6 +177,9 @@ func (c *Calculator) Plan(req PlanRequest) (*Plan, error) {
 		for _, p := range a.promos {
 			a.owed = append(a.owed, p.Remaining)
 		}
+		if d.PayoffBy != nil && targets[i] {
+			a.targetEnd = time.Date(d.PayoffBy.Year(), d.PayoffBy.Month()+1, 1, 0, 0, 0, 0, time.Local)
+		}
 		accounts[i] = a
 		startingBalance += d.Balance
 	}
@@ -152,7 +194,7 @@ func (c *Calculator) Plan(req PlanRequest) (*Plan, error) {
 	paidOffCount := 0
 	for period := 0; paidOffCount < len(accounts); period++ {
 		if period >= maxMonths {
-			return nil, ErrNeverPaidOff
+			return nil, nil, ErrNeverPaidOff
 		}
 
 		month := Month{Number: period + 1}
@@ -168,6 +210,10 @@ func (c *Calculator) Plan(req PlanRequest) (*Plan, error) {
 		var alloc map[int64]Money
 		if req.Allocate != nil {
 			alloc = req.Allocate(period)
+		}
+		var fixed map[int64]bool
+		if req.Fixed != nil {
+			fixed = req.Fixed(period)
 		}
 
 		// 1. Accrue interest and pay minimums (or the month's set amounts).
@@ -206,9 +252,11 @@ func (c *Calculator) Plan(req PlanRequest) (*Plan, error) {
 			remaining = min(remaining, extraOnly)
 		}
 
-		// 2. Top up promotional accounts so their purchases clear in time,
-		// soonest deadline first. A month with set amounts pays what was set.
-		for _, a := range promoOrder(accounts, start, period) {
+		// 2. Top up accounts with a deadline so they're cleared in time:
+		// promotional purchases before they expire, and debts with a payoff
+		// target by its month. Soonest deadline first. A month with set
+		// amounts pays what was set.
+		for _, a := range deadlineOrder(accounts, start, period) {
 			if remaining <= 0 {
 				break
 			}
@@ -216,7 +264,14 @@ func (c *Calculator) Plan(req PlanRequest) (*Plan, error) {
 				continue
 			}
 			p := payments[a.index]
-			due := promoDue(a.promos, start, period, a.DueDay) + p.Interest
+			var due Money
+			if a.hasOpenPromo(start, period) {
+				due = promoDue(a.promos, start, period, a.DueDay) + p.Interest
+			}
+			if a.targetOpen(start, period) {
+				n := paymentsLeft(a.targetEnd, start, period, a.DueDay)
+				due = max(due, targetDue(a.balance+p.Amount, a.APR, n))
+			}
 			if req.RoundUp {
 				due = UpToDollar(due)
 			}
@@ -228,9 +283,12 @@ func (c *Calculator) Plan(req PlanRequest) (*Plan, error) {
 		}
 
 		// 3. Apply extra money by strategy priority.
-		for _, a := range prioritize(accounts, req.Strategy, req.Order) {
+		for _, a := range prioritize(accounts, req.Strategy, req.Order, req.First) {
 			if remaining <= 0 {
 				break
+			}
+			if fixed[a.ID] {
+				continue
 			}
 			amt := wholeUnlessClearing(minMoney(remaining, a.balance), a.balance, req.RoundUp)
 			a.balance -= amt
@@ -248,6 +306,9 @@ func (c *Calculator) Plan(req PlanRequest) (*Plan, error) {
 			p.Principal = p.Amount - p.Interest
 			p.Remaining = a.balance
 			plan.PromoMisses = append(plan.PromoMisses, a.payPromos(p.Principal, start, period)...)
+			if miss, ok := a.targetMiss(start, period); ok {
+				plan.PromoMisses = append(plan.PromoMisses, miss)
+			}
 			if a.balance == 0 {
 				p.PaidOff = true
 				paidOffCount++
@@ -293,7 +354,7 @@ func (c *Calculator) Plan(req PlanRequest) (*Plan, error) {
 		return plan.Debts[i].PayoffOrder < plan.Debts[j].PayoffOrder
 	})
 
-	return plan, nil
+	return plan, accounts, nil
 }
 
 // Compare runs every strategy with the same inputs.
@@ -314,25 +375,83 @@ func (c *Calculator) Compare(req PlanRequest) ([]*Plan, error) {
 	return plans, nil
 }
 
-// promoOrder returns the open promotional accounts with purchases still
-// owing, the one whose next purchase expires soonest first.
-func promoOrder(accounts []*account, start time.Time, period int) []*account {
+// nextPromoEnd is when the account's next purchase still owing expires,
+// if this period's payment comes before it (zero otherwise).
+func (a *account) nextPromoEnd(start time.Time, period int) time.Time {
+	for _, p := range a.promos {
+		if p.Remaining > 0 && dueDate(start, period, a.DueDay).Before(p.Ends) {
+			return p.Ends
+		}
+	}
+	return time.Time{}
+}
+
+func (a *account) hasOpenPromo(start time.Time, period int) bool {
+	return !a.nextPromoEnd(start, period).IsZero()
+}
+
+// targetOpen reports whether this period's payment counts toward the
+// account's payoff target.
+func (a *account) targetOpen(start time.Time, period int) bool {
+	return !a.targetEnd.IsZero() && dueDate(start, period, a.DueDay).Before(a.targetEnd)
+}
+
+// deadlineOrder returns the open accounts with a deadline this period's
+// payment counts toward (a promotion still owing, or a payoff target), the
+// soonest deadline first.
+func deadlineOrder(accounts []*account, start time.Time, period int) []*account {
 	var out []*account
 	next := map[*account]time.Time{}
 	for _, a := range accounts {
 		if a.balance == 0 {
 			continue
 		}
-		for _, p := range a.promos {
-			if p.Remaining > 0 && dueDate(start, period, a.DueDay).Before(p.Ends) {
-				next[a] = p.Ends
-				out = append(out, a)
-				break
-			}
+		end := a.nextPromoEnd(start, period)
+		if a.targetOpen(start, period) && (end.IsZero() || a.targetEnd.Before(end)) {
+			end = a.targetEnd
+		}
+		if !end.IsZero() {
+			next[a] = end
+			out = append(out, a)
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return next[out[i]].Before(next[out[j]]) })
 	return out
+}
+
+// targetDue is what a debt owing balance (this period's interest included)
+// has to be paid this period so that the same payment each period clears
+// it in n payments, interest at apr included. The last one is the whole
+// balance. Rounded up to the cent.
+func targetDue(balance Money, apr float64, n int) Money {
+	if n <= 1 || balance <= 0 {
+		return max(balance, 0)
+	}
+	r := apr / 1200
+	if r == 0 {
+		return (balance + Money(n) - 1) / Money(n)
+	}
+	// Paying P now and each period after, with interest on what's left:
+	// balance = P * (1 + v + v^2 + ... + v^(n-1)), v = 1/(1+r).
+	v := 1 / (1 + r)
+	sum := (1 - math.Pow(v, float64(n))) / (1 - v)
+	return Money(math.Ceil(float64(balance) / sum))
+}
+
+// targetMiss reports the account's payoff target as missed when this was
+// its last payment before the target ends and something is still owed.
+func (a *account) targetMiss(start time.Time, period int) (PromoMiss, bool) {
+	if a.targetEnd.IsZero() || a.balance <= 0 {
+		return PromoMiss{}, false
+	}
+	this, next := dueDate(start, period, a.DueDay), dueDate(start, period+1, a.DueDay)
+	if !this.Before(a.targetEnd) || next.Before(a.targetEnd) {
+		return PromoMiss{}, false
+	}
+	return PromoMiss{
+		DebtID: a.ID, Debt: a.Name, Ends: *a.PayoffBy, Left: a.balance,
+		Owed: a.Debt.Balance, Payments: a.openPayments(a.targetEnd, start), Target: true,
+	}, true
 }
 
 // payPromos takes a period's principal off the account's purchases and
@@ -356,8 +475,23 @@ func (a *account) payPromos(principal Money, start time.Time, period int) []Prom
 	return misses
 }
 
-// prioritize returns open accounts ordered by who receives extra money first.
-func prioritize(accounts []*account, s Strategy, o Order) []*account {
+// prioritize returns open accounts ordered by who receives extra money first:
+// the primary debt (first, when it's still owed), then the strategy's order.
+func prioritize(accounts []*account, s Strategy, o Order, first int64) []*account {
+	open := byStrategy(accounts, s, o)
+	if first == 0 {
+		return open
+	}
+	for i, a := range open {
+		if a.ID == first {
+			return append([]*account{a}, append(open[:i:i], open[i+1:]...)...)
+		}
+	}
+	return open
+}
+
+// byStrategy returns open accounts in the strategy's order.
+func byStrategy(accounts []*account, s Strategy, o Order) []*account {
 	open := make([]*account, 0, len(accounts))
 	for _, a := range accounts {
 		if a.balance > 0 {

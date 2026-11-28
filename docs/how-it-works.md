@@ -1,6 +1,6 @@
 ---
 title: How it works
-nav_order: 8
+nav_order: 9
 ---
 
 # How it works
@@ -17,12 +17,15 @@ Every month the plan pays, in this order:
 
 1. **Every debt's minimum payment.** Minimums are always paid first, so no
    account falls behind.
-2. **Promotions that are about to end.** If a promotional purchase would
-   still be owed when its 0% period ends, it gets enough to clear it in time,
-   soonest-ending first.
-3. **Extra money**, to the debt your strategy picks: the highest interest
-   rate (Avalanche), the smallest balance (Snowball), or your own order
-   (Custom).
+2. **Deadlines.** If a promotional purchase would still be owed when its 0%
+   period ends, or a debt wouldn't be paid off by its
+   [payoff target](debts.md#pay-a-debt-off-sooner), it gets enough each month
+   to make it in time, soonest deadline first. A target the plan would meet
+   anyway changes nothing.
+3. **Extra money**, to your [primary debt](debts.md#pay-one-debt-off-first-primary-debt)
+   if you've chosen one, otherwise to the debt your strategy picks: the
+   highest interest rate (Avalanche), the smallest balance (Snowball), or
+   your own order (Custom).
 
 Your monthly total stays the same. When a debt is paid off, the money that
 went to it moves on to the next debt, so each debt is paid off faster than
@@ -97,7 +100,8 @@ copy `debt-reducer.db` from the data folder while the app is closed.
 | Settings | Ctrl+, | Cmd+, |
 | Plan | Ctrl+1 | Cmd+1 |
 | Simulate | Ctrl+2 | Cmd+2 |
-| Debts | Ctrl+3 | Cmd+3 |
+| Reports | Ctrl+3 | Cmd+3 |
+| Debts | Ctrl+4 | Cmd+4 |
 | Back / Forward | Alt+Left / Alt+Right | Cmd+[ / Cmd+] |
 
 The **File** menu also has **Plan Setup**, **Open Data Folder** and **Open

@@ -23,8 +23,9 @@ Each card shows:
 - **Left**: what you still owe, after the payments you've marked on the plan
 - **Started at**: the balance you entered and its **As of** date
 - **APR** and **Minimum**
-- Buttons to **edit** (pencil) and **delete** (bin) the debt, and to
-  **pause** it (top-right)
+- Buttons to **edit** (pencil) and **delete** (bin) the debt
+- An **Inactive** or **Primary** label when the debt is
+  [paused](#pause-a-debt-inactive) or [paid off first](#pay-one-debt-off-first-primary-debt)
 
 ## Add a debt
 
@@ -82,6 +83,71 @@ month it's paid off on your plan.
 
 ![Details of a credit card](images/debt-details.png)
 
+Below that you can choose to [pay it off sooner](#pay-a-debt-off-sooner), and
+at the bottom are two switches:
+
+- **Active**: whether the debt is in your plan (see
+  [Pause a debt](#pause-a-debt-inactive)).
+- **Pay this off first**: makes it your primary debt (see
+  [below](#pay-one-debt-off-first-primary-debt)).
+
+## Pay a debt off sooner
+
+Want a debt gone by a certain month? Open its details and use **Pay it off
+sooner**. Choose **−** or **+** to pick how many months sooner than your plan
+pays it off now. Your monthly payment doesn't change: the plan works out what
+the debt needs each month and takes it from the extra that would go to your
+other debts.
+
+![Car Loan three months sooner, paid from the same monthly payment](images/debt-target.png)
+
+- **Paid off**: the new month, and when it would be paid off otherwise
+- **Plan pays it**: what the plan will pay this debt each month, and what it
+  pays now
+- **Saves**: the interest saved on this debt
+
+Your other debts get that much less extra until then. Choose **Pay it off by
+…** to set the target.
+
+If your monthly payment can't get there, even with all of your extra going to
+it, it says so: how much would still be owed at the target, and how much
+more a month would do it.
+
+![Visa Rewards twelve months sooner can't be done from the same monthly payment](images/debt-target-short.png)
+
+- **Raise my monthly payment by …** sets the target and opens
+  [Plan setup](plan.md#set-up-or-change-the-plan) with that increase
+  suggested.
+- **Set it anyway** sets the target as it is. The plan pays the debt as much
+  as it can, and the Plan page shows how far short it is (see
+  [Plan › Deadlines you can't meet](plan.md#deadlines-you-cant-meet)).
+
+Once a target is set, the details say so, with **Change** and **Remove
+target**. A target only steers the plan when it needs to: if the plan would
+pay the debt off by then anyway, nothing changes. Under Avalanche the
+highest-rate debt already gets all the extra, so it usually can't go any
+faster without a bigger monthly payment.
+
+## Pay one debt off first (primary debt)
+
+Your plan's strategy decides which debt gets the extra money. To put one
+debt ahead of that, whatever its rate or balance, open its details and turn
+on **Pay this off first**. It becomes your **primary** debt:
+
+![Visa Rewards set as the primary debt](images/debt-primary.png)
+
+- It gets all the extra money until it's paid off. Then the extra goes back
+  to your strategy's order.
+- Only one debt can be primary. Turning it on for another debt replaces the
+  current one (its details tell you which).
+- Its card shows a **Primary** label, and the Plan page says which debt is
+  paid first, for example "Avalanche · Visa Rewards first".
+- Minimum payments, and money needed to clear a promotion before it ends,
+  are still paid first.
+
+Turn the switch off to go back to your strategy's order. Pausing or deleting
+the debt also stops it being primary.
+
 ## Update a debt
 
 When a new statement arrives, you don't have to change anything: the plan
@@ -98,13 +164,14 @@ a debt only changes the plan from the next unmarked month on.
 
 ## Pause a debt (inactive)
 
-Choose the pause button on a card (or **Deactivate** in its details) to leave
-a debt out of your plan, Simulate and the totals without deleting it, for
-example a medical bill you're disputing. It stays on the list, greyed out
-and labelled **Inactive**.
+Open a debt's details and turn off **Active** to leave it out of your plan,
+Simulate and the totals without deleting it, for example a medical bill
+you're disputing. It stays on the list, greyed out and labelled
+**Inactive**. You can also untick **Active** when editing the debt.
 
-Choose the play button to make it active again. It joins the plan from the
-next unmarked month with the balance it had; earlier months aren't changed.
+Turn **Active** back on to put it back. It joins the plan from the next
+unmarked month with the balance it had; earlier months aren't changed.
+A primary debt that's paused stops being primary.
 
 ## Delete a debt
 
