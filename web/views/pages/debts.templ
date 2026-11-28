@@ -49,9 +49,6 @@ templ DebtsPage(d DebtsData) {
 				for _, x := range d.Debts {
 					<li class={ "debt-card", templ.KV("is-inactive", x.Inactive) }>
 						<a class="card-hit" href={ debtURL(x.ID, "") } aria-label={ "View details for " + x.Name }></a>
-						<div class="card-toggle">
-							@activeToggle(x)
-						</div>
 						<div class="debt-main">
 							<span class="debt-icon">
 								@components.IconCard()
@@ -62,6 +59,9 @@ templ DebtsPage(d DebtsData) {
 									{ x.Type }
 									if x.Inactive {
 										<span class="inactive-badge">Inactive</span>
+									}
+									if x.ID == d.Primary {
+										<span class="primary-badge">Primary</span>
 									}
 								</span>
 							</span>
@@ -405,32 +405,169 @@ templ debtDetailDialog(x DebtDetail) {
 					}
 				</div>
 			</dl>
+			if x.Target != nil || x.Preview != nil {
+				@payoffTarget(x)
+			}
+			<div class="detail-settings">
+				<div class="detail-setting">
+					@switchRow(debtURL(x.Debt.ID, "/active"), "active", !x.Debt.Inactive, "active", "Active",
+						"Include this debt in your plan and Simulate. Turn off to keep it listed but leave it out.")
+					if x.Debt.Inactive {
+						<p class="switch-note is-replace">{ x.Debt.Name } is left out of your plan, Simulate and the totals.</p>
+					}
+				</div>
+				if x.CanBePrimary() {
+					<div class="detail-setting">
+						@switchRow(debtURL(x.Debt.ID, "/primary"), "primary", x.Primary, "primary", "Pay this off first",
+							"Your primary debt gets all the extra money until it's paid off. Only one debt can be primary.")
+						if x.Primary {
+							<p class="switch-note is-on">{ x.Debt.Name } is your primary debt. Once it's paid off, the extra money goes back to your { x.Strategy } order.</p>
+						} else if x.OtherPrimary != "" {
+							<p class="switch-note is-replace">{ x.OtherPrimary } is your primary debt now. Turning this on makes { x.Debt.Name } primary instead.</p>
+						}
+					</div>
+				}
+			</div>
 		</div>
 		<div class="modal-foot spread">
 			<a class="text-danger" href={ debtURL(x.Debt.ID, "/delete") }>
 				@components.IconTrash()
 				Delete
 			</a>
-			<div class="foot-actions">
-				<form method="post" action={ debtURL(x.Debt.ID, "/active") }>
-					if x.Debt.Inactive {
-						<input type="hidden" name="active" value="1"/>
-						<button type="submit" class="secondary">
-							@components.Icon("play-circle")
-							Activate
-						</button>
-					} else {
-						<input type="hidden" name="active" value="0"/>
-						<button type="submit" class="secondary">
-							@components.Icon("pause-circle")
-							Deactivate
-						</button>
-					}
-				</form>
-				<a class="button" href={ debtURL(x.Debt.ID, "/edit") }>Edit debt</a>
-			</div>
+			<a class="button" href={ debtURL(x.Debt.ID, "/edit") }>Edit debt</a>
 		</div>
 	}
+}
+
+// payoffTarget is "Pay it off sooner" in a debt's details: the saved
+// target, or a stepper previewing one. The monthly payment never changes:
+// the plan moves money to the debt, and says when it can't do enough.
+templ payoffTarget(x DebtDetail) {
+	<div class="payoff-target">
+		if x.Target != nil && !x.Editing {
+			if x.TargetMiss != nil {
+				<div class="target-box is-short" role="alert">
+					<strong>Your plan can't pay it off by { monthShort(*x.Target) }</strong>
+					<span>About <b>{ x.TargetMiss.Left.String() }</b> will still be owed then. The plan pays it as much as it can.</span>
+					<div class="target-actions">
+						<a class="button" href="/plan/setup?fix=promo">Fix my plan</a>
+						<a class="button secondary" href={ templ.SafeURL(fmt.Sprintf("/debts/%d?edit=1", x.Debt.ID)) }>Change target</a>
+						@removeTarget(x)
+					</div>
+				</div>
+			} else {
+				<div class="target-set">
+					<span>Target: paid off by <b>{ monthShort(*x.Target) }</b>. Your plan pays it enough each month to make it.</span>
+					<span class="target-links">
+						<a href={ templ.SafeURL(fmt.Sprintf("/debts/%d?edit=1", x.Debt.ID)) }>Change</a>
+						@removeTarget(x)
+					</span>
+				</div>
+			}
+		} else if x.Preview != nil {
+			<div class="target-head">
+				<div class="switch-text">
+					<strong>Pay it off sooner</strong>
+					<span class="muted">Your plan works out what this debt needs each month. Your monthly payment stays the same.</span>
+				</div>
+				<div class="stepper" aria-label="How much sooner">
+					if x.Sooner > 1 {
+						<a class="stepper-btn" href={ x.soonerURL(x.Sooner - 1) } aria-label="One month less">−</a>
+					} else {
+						<span class="stepper-btn is-off" aria-hidden="true">−</span>
+					}
+					<span class="stepper-value" aria-live="polite">{ x.SoonerText() }</span>
+					if x.Sooner < x.MaxSooner {
+						<a class="stepper-btn" href={ x.soonerURL(x.Sooner + 1) } aria-label="One month more">+</a>
+					} else {
+						<span class="stepper-btn is-off" aria-hidden="true">+</span>
+					}
+				</div>
+			</div>
+			if x.Preview.Fits {
+				<div class="target-box">
+					<div class="target-figures">
+						<div>
+							<span class="stat-label">Paid off</span>
+							<strong class="is-accent">{ monthShort(x.Preview.Month) }</strong>
+							<span class="muted">was { monthShort(x.Preview.Natural) }</span>
+						</div>
+						<div>
+							<span class="stat-label">Plan pays it</span>
+							<strong>{ x.Preview.Pays.String() }/mo</strong>
+							<span class="muted">now { x.Preview.PaysNow.String() }/mo</span>
+						</div>
+						<div>
+							<span class="stat-label">Saves</span>
+							<strong class="is-good">{ x.Preview.Saved.String() }</strong>
+							<span class="muted">on this debt</span>
+						</div>
+					</div>
+					if x.Preview.Shift() > 0 {
+						<span class="target-note">Your other debts get { x.Preview.Shift().String() }/mo less extra until then. Your monthly payment doesn't change.</span>
+					}
+					<form class="target-actions" method="post" action={ debtURL(x.Debt.ID, "/target") }>
+						<input type="hidden" name="month" value={ x.Preview.Month.Format("2006-01") }/>
+						<button type="submit">Pay it off by { monthShort(x.Preview.Month) }</button>
+						if x.Target != nil {
+							<a class="button secondary" href={ debtURL(x.Debt.ID, "") }>Cancel</a>
+						}
+					</form>
+				</div>
+			} else {
+				<div class="target-box is-short" role="alert">
+					<strong>Your plan can't pay it off by { monthShort(x.Preview.Month) }</strong>
+					<span>
+						Even with all of your extra, about <b>{ x.Preview.Left.String() }</b> would still be owed then.
+						if x.Preview.Raise > 0 {
+							<b>{ wholeDollars(x.Preview.Raise) }/mo more</b> on your monthly payment would do it.
+						}
+					</span>
+					<form class="target-actions" method="post" action={ debtURL(x.Debt.ID, "/target") }>
+						<input type="hidden" name="month" value={ x.Preview.Month.Format("2006-01") }/>
+						if x.Preview.Raise > 0 {
+							<button type="submit" name="fix" value="1">Raise my monthly payment by { wholeDollars(x.Preview.Raise) }</button>
+						}
+						<button type="submit" class="secondary">Set it anyway</button>
+					</form>
+					<span class="target-note">Set it anyway: the plan pays as much as it can and the Plan page shows how far short it is, like a promotion that's ending.</span>
+				</div>
+			}
+		}
+	</div>
+}
+
+templ removeTarget(x DebtDetail) {
+	<form method="post" action={ debtURL(x.Debt.ID, "/target") }>
+		<input type="hidden" name="month" value=""/>
+		<button type="submit" class="link-button">Remove target</button>
+	</form>
+}
+
+// switchRow is a labelled on/off switch that posts field=1 (turn on) or
+// field=0 (turn off) to action; it needs no script.
+templ switchRow(action templ.SafeURL, field string, on bool, id, label, desc string) {
+	<form class="switch-row" method="post" action={ action }>
+		<div class="switch-text">
+			<strong id={ id + "-label" }>{ label }</strong>
+			<span class="muted" id={ id + "-desc" }>{ desc }</span>
+		</div>
+		if on {
+			<input type="hidden" name={ field } value="0"/>
+		} else {
+			<input type="hidden" name={ field } value="1"/>
+		}
+		<button
+			type="submit"
+			role="switch"
+			class={ "switch", templ.KV("is-on", on) }
+			aria-checked={ ariaBool(on) }
+			aria-labelledby={ id + "-label" }
+			aria-describedby={ id + "-desc" }
+		>
+			<span class="switch-knob" aria-hidden="true"></span>
+		</button>
+	</form>
 }
 
 templ deleteDebtDialog(x debt.Debt) {
@@ -451,21 +588,4 @@ func formAction(f DebtForm) templ.SafeURL {
 		return debtURL(f.ID, "")
 	}
 	return templ.SafeURL("/debts")
-}
-
-// activeToggle switches a debt in or out of the plan from its card.
-templ activeToggle(x debt.Debt) {
-	<form method="post" action={ debtURL(x.ID, "/active") }>
-		if x.Inactive {
-			<input type="hidden" name="active" value="1"/>
-			<button type="submit" class="icon-button ghost small" aria-label={ "Activate " + x.Name } title="Activate: include in plan and Simulate">
-				@components.Icon("play-circle")
-			</button>
-		} else {
-			<input type="hidden" name="active" value="0"/>
-			<button type="submit" class="icon-button ghost small" aria-label={ "Deactivate " + x.Name } title="Deactivate: leave out of plan and Simulate">
-				@components.Icon("pause-circle")
-			</button>
-		}
-	</form>
 }

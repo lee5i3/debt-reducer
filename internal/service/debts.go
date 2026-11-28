@@ -31,6 +31,13 @@ type DebtService interface {
 	Delete(ctx context.Context, id int64) error
 	// SetActive puts a debt in the plan and Simulate, or leaves it out.
 	SetActive(ctx context.Context, id int64, active bool) error
+	// SetPrimary makes a debt the one paid off first (on), replacing any
+	// other, or stops it being primary (off).
+	SetPrimary(ctx context.Context, id int64, on bool) error
+	// SetPayoffBy sets the month a debt should be paid off by (nil clears
+	// it). The plan pays it enough to meet that out of the same monthly
+	// payment, and warns when it can't.
+	SetPayoffBy(ctx context.Context, id int64, month *time.Time) error
 	Settings(ctx context.Context) (debt.Settings, error)
 	SaveSettings(ctx context.Context, s debt.Settings) error
 	Preferences(ctx context.Context) (debt.Preferences, error)
@@ -129,5 +136,49 @@ func (s *debtService) SavePreferences(ctx context.Context, p debt.Preferences) e
 }
 
 func (s *debtService) SetActive(ctx context.Context, id int64, active bool) error {
-	return s.debts.SetInactive(ctx, id, !active)
+	if err := s.debts.SetInactive(ctx, id, !active); err != nil {
+		return err
+	}
+	if active {
+		return nil
+	}
+	// A debt left out of the plan stops being the one paid off first.
+	return s.SetPrimary(ctx, id, false)
+}
+
+func (s *debtService) SetPayoffBy(ctx context.Context, id int64, month *time.Time) error {
+	d, err := s.debts.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if month == nil {
+		return s.debts.SetPayoffBy(ctx, id, nil)
+	}
+	if d.Inactive {
+		return invalid(errors.New("an inactive debt isn't in your plan, so it can't have a payoff target"))
+	}
+	first := time.Date(month.Year(), month.Month(), 1, 0, 0, 0, 0, time.Local)
+	now := today()
+	if first.Before(time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.Local)) {
+		return invalid(errors.New("pick a month from this month on"))
+	}
+	return s.debts.SetPayoffBy(ctx, id, &first)
+}
+
+func (s *debtService) SetPrimary(ctx context.Context, id int64, on bool) error {
+	d, err := s.debts.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !on {
+		set, err := s.settings.Get(ctx)
+		if err != nil || set.Primary != id {
+			return err // it isn't primary: nothing to change
+		}
+		return s.settings.SetPrimary(ctx, 0)
+	}
+	if d.Inactive {
+		return invalid(errors.New("an inactive debt isn't in your plan, so it can't be paid off first"))
+	}
+	return s.settings.SetPrimary(ctx, id)
 }

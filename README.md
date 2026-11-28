@@ -1,7 +1,12 @@
 # Debt Reducer
 
+**[User guide](https://lee5i3.github.io/debt-reducer/)** ·
+[Download](https://github.com/lee5i3/debt-reducer/releases/latest)
+
 Debt Reducer works out the fastest and cheapest way to pay off your debts,
 then helps you stick to the plan month by month.
+
+![Debt Reducer's Plan page: your debt-free date, progress, and what to pay each month](docs/images/plan.png)
 
 Add your credit cards, loans and other balances, choose how to pay them down,
 and it lays out every monthly payment until you're debt free: what each debt
@@ -14,8 +19,11 @@ gets, how much interest you pay, and when each one is paid off.
 - **Simulate:** try a one-time payment (a bonus or tax refund) or a bigger
   monthly payment, and see how much interest and time it saves before you
   add it to your plan.
+- **Reports:** see every debt at a glance: what you owe, when it's paid off,
+  and what it costs in interest.
 - **Debts:** keep every balance in one place, including promotional 0% APR
-  purchases. Pause a debt to leave it out of the plan without deleting it.
+  purchases. Pause a debt to leave it out of the plan without deleting it,
+  or make one your primary debt to pay it off first.
 - **Private:** everything stays on your computer. There's no account, and
   nothing is sent anywhere.
 
@@ -27,8 +35,20 @@ gets, how much interest you pay, and when each one is paid off.
 
 When a debt is paid off, its minimum payment rolls into the next one.
 
+## User guide
+
 The [user guide](https://lee5i3.github.io/debt-reducer/) walks through every
-page with screenshots.
+page with screenshots:
+
+- [Getting started](https://lee5i3.github.io/debt-reducer/getting-started.html):
+  add your debts and set up your first plan
+- [Debts](https://lee5i3.github.io/debt-reducer/debts.html),
+  [Plan](https://lee5i3.github.io/debt-reducer/plan.html),
+  [Simulate](https://lee5i3.github.io/debt-reducer/simulate.html),
+  [Reports](https://lee5i3.github.io/debt-reducer/reports.html) and
+  [Settings](https://lee5i3.github.io/debt-reducer/settings.html)
+- [How it works](https://lee5i3.github.io/debt-reducer/how-it-works.html):
+  how payments and interest are worked out, and common questions
 
 ## Install
 

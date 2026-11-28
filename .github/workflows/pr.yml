@@ -1,6 +1,6 @@
-# PR checks: tests, then the Linux AppImage and Windows setup .exe as
-# downloadable artifacts. The jobs themselves live in build.yml (shared with
-# release.yml).
+# PR checks: the version, tests and security checks. No installers: those
+# are built on main only (release.yml), where they go on the draft release.
+# The jobs themselves live in build.yml (shared with release.yml).
 #
 # Runs on every pull request, or by hand from the Actions tab.
 
@@ -21,5 +21,10 @@ concurrency:
 
 jobs:
   build:
+    # The ruleset on main requires checks by this name ("Test and build /
+    # Tests" and so on): keep it.
     name: Test and build
     uses: ./.github/workflows/build.yml
+    # Skips the server builds and installers (see build.yml).
+    with:
+      installers: false

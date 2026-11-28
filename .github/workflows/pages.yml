@@ -2,12 +2,14 @@
 #
 # The site always matches the release people download: it's built from the
 # Latest release's tag, and only when that release changes. Publishing a
-# draft from release.yml (or choosing "Set as the latest release" on one)
-# deploys the docs as they were at that tag. Pre-releases and older releases
-# leave the site alone.
+# draft from release.yml deploys the docs as they were at that tag.
+# Pre-releases and older releases leave the site alone.
 #
 # Run it by hand (Actions > Pages > Run workflow) to rebuild the site from
-# the current Latest release, for example after a failed deploy.
+# the current Latest release: after a failed deploy, or after choosing "Set
+# as the latest release" on an existing release (that's an "edited" event,
+# which isn't listened to: publishing a draft fires "edited" too, and
+# listening to it built the site twice).
 #
 # The github-pages environment must allow deployments from v* tags, since a
 # release event runs on its tag (Settings > Environments > github-pages >
@@ -17,10 +19,9 @@ name: Pages
 
 on:
   release:
-    # released: a release is published (not a draft or pre-release), or a
-    # pre-release becomes a full release. edited: covers "Set as the latest
-    # release" on an existing one. Anything that isn't Latest is skipped below.
-    types: [released, edited]
+    # A release is published (not a draft or pre-release), or a pre-release
+    # becomes a full release. One that isn't Latest is skipped below.
+    types: [released]
   workflow_dispatch:
 
 # Read-only by default; only the deploy job below can write to Pages.

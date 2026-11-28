@@ -44,6 +44,12 @@ Under the cards, **Every payment until paid off** lists the plan with the
 change. Highlighted rows are the months the change applies to, and the
 **Current plan** column shows what you'd still owe without it.
 
+Each month that pays off a debt lists it with a **Paid off** label and how
+that compares with your current plan, for example "Visa Rewards · 13 months
+sooner" or "same month". The **Current plan** column notes when your plan as
+it is would pay each debt off, so you can see how each change moves every
+debt, not just your debt-free date.
+
 ## Add it to your plan
 
 Happy with the result? Choose **Add to my plan**.

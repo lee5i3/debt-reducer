@@ -158,6 +158,59 @@ func TestSkippedDebtMoneyIsNotPaidElsewhere(t *testing.T) {
 	}
 }
 
+// Changing the plan while a month is under way (here a primary debt) keeps
+// the month's total: what's been paid on marked debts counts against it,
+// and the debts not marked yet get the rest. Nothing is lost or paid twice.
+func TestPlanChangeMidMonthKeepsTheMonthsTotal(t *testing.T) {
+	f := newFixture(t)
+	sep := setUpSep(t, f) // $500 a month: Visa (24.99%) gets the extra
+	id := f.ids(t)
+	planned := f.tracked(t).Next()
+	if planned.Paid != debt.FromDollars(500) {
+		t.Fatalf("planned %s, want $500.00", planned.Paid)
+	}
+
+	// Store paid its minimum, then becomes primary: the extra it can no
+	// longer get this month stays with Visa.
+	if err := f.plans.MarkDebt(f.ctx, sep, id["Store"], debt.MonthPaid); err != nil {
+		t.Fatal(err)
+	}
+	storePaid := row(t, f.tracked(t).Next(), "Store").Paid
+	if err := f.settings.SetPrimary(f.ctx, id["Store"]); err != nil {
+		t.Fatal(err)
+	}
+	next := f.tracked(t).Next()
+	if next.Paid != debt.FromDollars(500) {
+		t.Errorf("month total %s after the change, want $500.00", next.Paid)
+	}
+	if got, want := row(t, next, "Visa").Paid, debt.FromDollars(500)-storePaid; got != want {
+		t.Errorf("Visa gets %s, want the rest %s", got, want)
+	}
+
+	// The other way round: Visa paid with the extra, then Store becomes
+	// primary. Store gets what's left of the $500, not the extra again.
+	if err := f.settings.SetPrimary(f.ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.plans.UndoDebt(f.ctx, sep, id["Store"]); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.plans.MarkDebt(f.ctx, sep, id["Visa"], debt.MonthPaid); err != nil {
+		t.Fatal(err)
+	}
+	visaPaid := row(t, f.tracked(t).Next(), "Visa").Paid
+	if err := f.settings.SetPrimary(f.ctx, id["Store"]); err != nil {
+		t.Fatal(err)
+	}
+	next = f.tracked(t).Next()
+	if next.Paid != debt.FromDollars(500) {
+		t.Errorf("month total %s after the change, want $500.00", next.Paid)
+	}
+	if got, want := row(t, next, "Store").Paid, debt.FromDollars(500)-visaPaid; got != want {
+		t.Errorf("Store gets %s, want what's left %s", got, want)
+	}
+}
+
 // The month's Paid / Skip mark every debt not marked yet.
 func TestMarkMonthFinishesTheRest(t *testing.T) {
 	f := newFixture(t)

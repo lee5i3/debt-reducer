@@ -719,8 +719,8 @@ func TestDebtsPageInactiveBadge(t *testing.T) {
 	if tag(html, "<li", "debt-card", "is-inactive") == "" {
 		t.Error("inactive card should have is-inactive")
 	}
-	if tag(html, "<button", `aria-label="Activate Old Loan"`) == "" || tag(html, "<button", `aria-label="Deactivate Visa"`) == "" {
-		t.Error("toggle buttons should match each debt's state")
+	if strings.Contains(html, `/active"`) {
+		t.Error("cards shouldn't have an active toggle (it's in the details)")
 	}
 	txt := text(html)
 	for _, want := range []string{
@@ -766,8 +766,14 @@ func TestDebtDetailDialog(t *testing.T) {
 	if !strings.Contains(txt, "Paid off on your plan Paid off") {
 		t.Errorf("paid off detail: %s", txt)
 	}
-	if !strings.Contains(txt, "Activate") || tag(html, "<input", `name="active"`, `value="1"`) == "" {
-		t.Error("inactive debt should offer Activate")
+	if tag(html, "<input", `name="active"`, `value="1"`) == "" || tag(html, "<button", `role="switch"`, `aria-checked="false"`) == "" {
+		t.Error("inactive debt: the Active switch should be off and turn it on")
+	}
+	if !strings.Contains(txt, "Car is left out of your plan, Simulate and the totals.") {
+		t.Errorf("inactive note missing: %s", txt)
+	}
+	if strings.Contains(txt, "Pay this off first") {
+		t.Error("an inactive debt can't be primary, so no switch for it")
 	}
 
 	// Active, plan not set up.
@@ -775,7 +781,11 @@ func TestDebtDetailDialog(t *testing.T) {
 	x.InterestThisMonth, x.PayoffOK = 30000, false
 	html = render(t, debtDetailDialog(x))
 	txt = text(html)
-	if !strings.Contains(txt, "Set up your plan") || !strings.Contains(txt, "Deactivate") {
+	if !strings.Contains(txt, "Set up your plan") || tag(html, "<input", `name="active"`, `value="0"`) == "" ||
+		tag(html, "<button", `role="switch"`, `aria-checked="true"`, `aria-labelledby="active-label"`) == "" {
+		t.Errorf("active detail: the Active switch should be on and turn it off: %s", txt)
+	}
+	if !strings.Contains(txt, "Pay this off first") || strings.Contains(txt, "Deactivate") {
 		t.Errorf("active detail: %s", txt)
 	}
 	if !strings.Contains(txt, "The minimum doesn't cover the interest") {
@@ -934,5 +944,16 @@ func TestPromoFixTip(t *testing.T) {
 	}
 	if want := "Home Depot: $325.90 owed when it ends Feb 28, 2027; Lowe's: $100.00 owed when it ends Jun 1, 2027."; two.Detail() != want {
 		t.Errorf("detail %q", two.Detail())
+	}
+}
+
+func TestSimPayoffDiff(t *testing.T) {
+	for _, c := range []struct {
+		sooner int
+		want   string
+	}{{3, "3 months sooner"}, {1, "1 month sooner"}, {0, "same month"}, {-1, "1 month later"}, {-2, "2 months later"}} {
+		if got := (SimPayoff{Name: "Visa", Sooner: c.sooner}).Diff(); got != c.want {
+			t.Errorf("Sooner %d: got %q, want %q", c.sooner, got, c.want)
+		}
 	}
 }

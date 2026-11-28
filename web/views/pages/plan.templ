@@ -28,7 +28,16 @@ templ PlanPage(d PlanData) {
 			<div class="title-row">
 				<div class="page-head">
 					<h1>Payoff plan</h1>
-					<p class="muted">{ strategyText(d.Plan.Strategy, d.Plan.Order) } · { d.Plan.MonthlyBudget.String() }/mo · started { monthLong(d.Plan.Start) }</p>
+					<p class="muted">
+						{ strategyText(d.Plan.Strategy, d.Plan.Order) }
+						if d.Plan.Primary != "" {
+							· { d.Plan.Primary } first
+						}
+						for _, t := range d.Plan.Targets {
+							· { t.Name } by { monthShort(t.Month) }
+						}
+						· { d.Plan.MonthlyBudget.String() }/mo · started { monthLong(d.Plan.Start) }
+					</p>
 					for _, c := range d.Plan.Changes {
 						<p class="muted plan-change">Goes to { c.Amount.String() }/mo from { monthLong(c.Month) }</p>
 					}
@@ -91,17 +100,31 @@ templ promoMisses(misses []debt.PromoMiss, fix debt.Money) {
 					<div class="promo-alert-head">
 						<div class="promo-alert-title">
 							@components.Icon("warning")
-							<strong>{ m.Debt }: promotion ends in { paymentsText(m.Payments) }</strong>
-							<span class="promo-alert-date">{ date(m.Ends) }</span>
+							if m.Target {
+								<strong>{ m.Debt }: your target is { paymentsText(m.Payments) } away</strong>
+								<span class="promo-alert-date">Paid off by { monthShort(m.Ends) }</span>
+							} else {
+								<strong>{ m.Debt }: promotion ends in { paymentsText(m.Payments) }</strong>
+								<span class="promo-alert-date">{ date(m.Ends) }</span>
+							}
 						</div>
-						<a class="button promo-alert-fix" href="/plan/setup?fix=promo">Fix my plan</a>
+						<div class="promo-alert-actions">
+							if m.Target {
+								<a class="button secondary" href={ templ.SafeURL(fmt.Sprintf("/debts/%d?edit=1", m.DebtID)) }>Change target</a>
+							}
+							<a class="button promo-alert-fix" href="/plan/setup?fix=promo">Fix my plan</a>
+						</div>
 					</div>
-					<div class="promo-alert-bar" role="img" aria-label={ "The plan pays " + m.PaidInTime().String() + " of " + m.Owed.String() + " before the promotion ends" }>
+					<div class="promo-alert-bar" role="img" aria-label={ "The plan pays " + m.PaidInTime().String() + " of " + m.Owed.String() + " by then" }>
 						<span style={ widthPercent(promoPercent(m)) }></span>
 					</div>
 					<div class="promo-alert-figures">
 						<span>The plan pays <strong>{ m.PaidInTime().String() }</strong> of <strong>{ m.Owed.String() }</strong> in time</span>
-						<span class="promo-alert-left"><strong>{ m.Left.String() }</strong> left when it ends · { fixText(m, fix, len(misses)) }</span>
+						if m.Target {
+							<span class="promo-alert-left"><strong>{ m.Left.String() }</strong> left at the target · { fixText(m, fix, len(misses)) }</span>
+						} else {
+							<span class="promo-alert-left"><strong>{ m.Left.String() }</strong> left when it ends · { fixText(m, fix, len(misses)) }</span>
+						}
 					</div>
 				</section>
 			}

@@ -105,6 +105,7 @@ func (p *planner) resolve(ctx context.Context, opts Options) (debt.PlanRequest, 
 		MonthlyBudget: opts.MonthlyBudget,
 		Strategy:      opts.Strategy,
 		Order:         set.Order.Normalize(),
+		First:         set.Primary,
 		StartDate:     opts.StartDate,
 	}, opts, nil
 }

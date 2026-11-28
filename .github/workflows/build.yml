@@ -1,7 +1,7 @@
 # Test and build Debt Reducer: the shared part of CI.
 #
 # Not run on its own; it's called by:
-#   - pr.yml       on pull requests,
+#   - pr.yml       on pull requests (installers: false, steps 1 and 2 only),
 #   - release.yml  on merges to main (then drafts a release).
 #
 # It:
@@ -11,6 +11,7 @@
 #   4. packages the Electron desktop app: Linux AppImage, Windows NSIS setup
 #      .exe and macOS .dmg (Apple Silicon and Intel), using those server
 #      builds.
+# Steps 3 and 4 only run with the installers input (the default).
 #
 # The installers are uploaded as artifacts (kept 14 days): open the run in
 # the Actions tab and download them from its Summary page.
@@ -25,6 +26,14 @@ name: Build
 
 on:
   workflow_call:
+    inputs:
+      # false: only the version, tests and security checks (pull requests).
+      # The server builds and installers take most of the run's time and are
+      # only needed for a release, so they run on main only.
+      installers:
+        description: Build the server and the desktop installers
+        type: boolean
+        default: true
     outputs:
       version:
         description: The version this build was made as, e.g. 0.2.0
@@ -37,6 +46,13 @@ permissions:
 env:
   # Node for the desktop app (Electron tooling, node --test and npm audit).
   NODE_VERSION: "24.22.3"
+  # A cache download that stalls (seen on macOS runners) gives up after this
+  # many minutes instead of the default 10, and the job carries on without
+  # the cache (npm ci then downloads the packages itself).
+  SEGMENT_DOWNLOAD_TIMEOUT_MINS: "2"
+
+# Every job also has timeout-minutes: 30 (a normal run takes under 10), so a
+# job that hangs fails in half an hour rather than GitHub's 6-hour default.
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -53,6 +69,7 @@ jobs:
   version:
     name: Version
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -95,6 +112,7 @@ jobs:
   test:
     name: Tests
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - name: Check out the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -128,6 +146,7 @@ jobs:
   security:
     name: Security checks
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - name: Check out the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -154,8 +173,10 @@ jobs:
   # ---------------------------------------------------------------------------
   server:
     name: Server builds
+    if: inputs.installers
     needs: version
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - name: Check out the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -185,8 +206,10 @@ jobs:
   # ---------------------------------------------------------------------------
   linux:
     name: Linux AppImage
+    if: inputs.installers
     needs: [version, test, server]
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - name: Check out the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -240,8 +263,10 @@ jobs:
   # ---------------------------------------------------------------------------
   windows:
     name: Windows setup
+    if: inputs.installers
     needs: [version, test, server]
     runs-on: windows-2025
+    timeout-minutes: 30
     steps:
       - name: Check out the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -295,8 +320,10 @@ jobs:
   # ---------------------------------------------------------------------------
   macos:
     name: macOS dmg (${{ matrix.arch }})
+    if: inputs.installers
     needs: [version, test, server]
     runs-on: macos-15
+    timeout-minutes: 30
     strategy:
       matrix:
         # electron-builder's names: arm64 = Apple Silicon, x64 = Intel.

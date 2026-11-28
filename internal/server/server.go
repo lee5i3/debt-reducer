@@ -33,8 +33,8 @@ func NewRouter(h *handler.Handler) (http.Handler, error) {
 	r.Handle("/static/*", noCache(http.StripPrefix("/static/", http.FileServerFS(static))))
 
 	// Web UI
-	// Plan and Simulate need at least one active debt; otherwise they
-	// redirect to the debt list.
+	// Plan, Simulate and Reports need at least one active debt; otherwise
+	// they redirect to the debt list.
 	r.Group(func(r chi.Router) {
 		r.Use(h.RequirePlan)
 		r.Get("/", h.PlanPage)
@@ -49,6 +49,8 @@ func NewRouter(h *handler.Handler) (http.Handler, error) {
 		r.Get("/simulate", h.SimulatePage)
 		r.Post("/simulate/apply", h.ApplySimulation)
 		r.Get("/lump-sum", h.LumpSumPage)
+		r.Get("/reports", h.ReportsPage)
+		r.Get("/reports/debts", h.DebtReportPage)
 	})
 	r.Get("/settings", h.SettingsPage)
 	r.Post("/settings", h.SaveSettings)
@@ -62,6 +64,8 @@ func NewRouter(h *handler.Handler) (http.Handler, error) {
 		r.Get("/{id}/delete", h.DeleteDebtPage)
 		r.Post("/{id}/delete", h.DeleteDebt)
 		r.Post("/{id}/active", h.SetDebtActive)
+		r.Post("/{id}/primary", h.SetDebtPrimary)
+		r.Post("/{id}/target", h.SetDebtTarget)
 	})
 
 	// JSON API

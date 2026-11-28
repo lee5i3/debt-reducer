@@ -504,7 +504,11 @@ span.pill { cursor: default; }
 .sim-table-head { margin-top: 32px; margin-bottom: 16px; }
 .sim-table-head h2 { margin: 0; }
 .sim-table-head .section-hint { margin: 4px 0 0; }
+/* the text shrinks beside "Add to my plan"; below ~420px wide they stack */
+.sim-table-head > div { flex: 1 1 420px; min-width: 0; }
 .cell-note { display: block; font-size: 12px; }
+/* Simulate: a debt paid off that month, and how much sooner than the plan */
+.sim-payoff { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 4px; font-size: 12px; white-space: normal; }
 
 @media (max-width: 760px) {
   .month-grid { grid-template-columns: 1fr auto; }
@@ -754,12 +758,53 @@ label.check-row { flex-direction: row; display: flex; align-items: flex-start; g
 .check-row .muted { font-size: 13px; }
 
 /* Inactive debts: listed, but left out of the plan and Simulate. */
-.debt-card.is-inactive > :not(.debt-actions):not(.card-hit):not(.card-toggle) { opacity: .55; }
+.debt-card.is-inactive > :not(.debt-actions):not(.card-hit) { opacity: .55; }
 .inactive-badge { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 99px; font-size: 11px; font-weight: 600; color: var(--warn); background: var(--warn-bg); border: 1px solid var(--warn-border); }
+.primary-badge { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 99px; font-size: 11px; font-weight: 600; color: var(--accent); background: var(--selected); border: 1px solid var(--field-border); }
+
+/* Debt details: "Pay it off sooner" (payoff target) */
+.payoff-target { display: flex; flex-direction: column; gap: 12px; padding: 14px 0; border-top: 1px solid var(--border); }
+.target-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.target-head .switch-text { flex: 1 1 220px; }
+.stepper { display: flex; flex: none; align-items: center; border: 1px solid var(--field-border); border-radius: 8px; background: var(--field-bg); }
+.stepper-btn { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; font-size: 20px; color: var(--text); text-decoration: none; }
+.stepper-btn:hover { color: var(--accent); }
+.stepper-btn.is-off { color: var(--dot); }
+.stepper-value { min-width: 118px; text-align: center; font-weight: 600; }
+.target-box { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 10px; background: var(--selected); border: 1px solid var(--field-border); }
+.target-box.is-short { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn); }
+.target-box.is-short > span { color: var(--text); font-size: 13px; }
+.target-figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.target-figures > div { display: flex; flex-direction: column; gap: 2px; }
+.target-figures strong { font-size: 17px; font-variant-numeric: tabular-nums; }
+.target-figures .muted { font-size: 12px; }
+.target-figures .is-accent { color: var(--accent); }
+.target-figures .is-good { color: var(--good); }
+.target-note { font-size: 13px; color: var(--soft); }
+.target-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.target-set { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 12px; border-radius: 8px; font-size: 13px; color: var(--success-text); background: var(--success-bg); border: 1px solid var(--success-border); }
+.target-links { display: flex; align-items: center; gap: 14px; }
+.target-links a { color: var(--success-text); font-weight: 600; }
+.link-button { min-height: 0; padding: 0; border: 0; background: none; color: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+.link-button:hover { background: none; color: inherit; }
+
+/* Debt details: on/off settings (Active, Pay this off first) */
+.detail-settings { display: flex; flex-direction: column; }
+.detail-setting { display: flex; flex-direction: column; gap: 8px; padding: 14px 0; border-top: 1px solid var(--border); }
+.detail-setting:last-child { padding-bottom: 0; }
+.switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.switch-text { display: flex; flex-direction: column; gap: 2px; }
+.switch-text .muted { font-size: 13px; }
+.switch { position: relative; flex: none; width: 52px; height: 30px; min-height: 0; padding: 0; border-radius: 15px; border: 1px solid var(--field-border); background: var(--field-bg); cursor: pointer; }
+.switch:hover { background: var(--field-bg); border-color: var(--accent); }
+.switch-knob { position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--soft); transition: left .15s; }
+.switch.is-on, .switch.is-on:hover { background: var(--accent); border-color: var(--accent); }
+.switch.is-on .switch-knob { left: 25px; background: var(--on-accent); }
+.switch-note { margin: 0; padding: 10px 12px; border-radius: 8px; font-size: 13px; }
+.switch-note.is-on { color: var(--success-text); background: var(--success-bg); border: 1px solid var(--success-border); }
+.switch-note.is-replace { color: var(--warn); background: var(--warn-bg); border: 1px solid var(--warn-border); }
 .modal-body.active-row { padding-top: 0; }
 .foot-actions { display: flex; gap: 8px; align-items: center; }
-.card-toggle { position: absolute; top: 12px; right: 12px; z-index: 1; }
-.card-toggle .icon-button.small { width: 32px; height: 32px; min-height: 32px; }
 
 /* Plan setup: Minimum, or minimums plus an extra amount. */
 .budget-field { margin: 0; padding: 0; border: 0; min-width: 0; }
@@ -776,6 +821,8 @@ label.check-row { flex-direction: row; display: flex; align-items: flex-start; g
 .promo-alert-date { padding: 3px 10px; border-radius: 99px; background: var(--warn); color: var(--warn-bg); font-size: 12px; font-weight: 600; }
 .button.promo-alert-fix { background: var(--warn); border-color: var(--warn); color: var(--warn-bg); }
 .button.promo-alert-fix:hover { filter: brightness(1.08); }
+.promo-alert-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.promo-alert-actions .button.secondary { color: var(--warn); border-color: var(--warn-border); }
 .promo-alert-bar { display: flex; height: 10px; border-radius: 99px; overflow: hidden; background: var(--warn-border); }
 .promo-alert-bar span { background: var(--warn); }
 .promo-alert-figures { display: flex; justify-content: space-between; gap: 6px 16px; flex-wrap: wrap; font-size: 13px; color: var(--text); }
@@ -814,3 +861,45 @@ button.banner-close .icon { font-size: 16px; }
 .fix-tip-actions { display: flex; align-items: center; gap: 14px; }
 .fix-tip .fix-tip-add { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--warn-bg); background: var(--warn-bg); color: var(--warn); font-size: 13px; }
 .fix-tip .fix-tip-dismiss { padding: 8px 4px; border: 0; background: none; color: var(--warn-bg); font-size: 13px; text-decoration: underline; }
+
+/* Reports: the list of reports on the left, the open report on the right */
+.reports { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+.report-nav { flex: 0 1 210px; display: flex; flex-direction: column; gap: 4px; }
+.report-nav .stat-label { padding: 0 10px 4px; }
+.report-link { display: flex; flex-direction: column; gap: 2px; padding: 10px; border-radius: 8px; border: 1px solid transparent; color: var(--text); text-decoration: none; }
+.report-link .muted { font-size: 12px; }
+.report-link:hover { background: var(--hover); }
+.report-link[aria-current="page"] { background: var(--surface); border-color: var(--field-border); }
+.report-body { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.report-body .page-head { margin: 0; }
+.report-cards { margin-top: 0; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+.card strong.is-interest, .is-interest { color: var(--interest); }
+
+/* Debt summary: one row per debt, opened for its details */
+.report-table { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+.report-grid { display: grid; grid-template-columns: 24px minmax(150px, 1.5fr) .9fr .6fr .7fr .8fr minmax(110px, 1fr) .9fr; gap: 10px; align-items: center; min-width: 770px; padding: 10px 12px; }
+.report-order { color: var(--muted); font-weight: 600; }
+.report-grid .num { text-align: right; font-variant-numeric: tabular-nums; }
+.report-grid .strong { font-weight: 600; }
+.report-head { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--border); }
+.report-row { border-bottom: 1px solid var(--row-border); }
+.report-row > summary { list-style: none; cursor: pointer; min-height: 52px; }
+.report-row > summary::-webkit-details-marker { display: none; }
+.report-row > summary:hover { background: var(--hover); }
+.report-row[open] > summary { background: var(--raised); }
+.report-row[open] .chevron { transform: rotate(90deg); }
+.report-debt { display: flex; align-items: center; gap: 8px; }
+.report-debt > span:last-child { display: flex; flex-direction: column; gap: 1px; }
+.report-debt .muted { font-size: 12px; }
+.report-interest { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.interest-bar { height: 6px; border-radius: 3px; background: var(--raised); overflow: hidden; }
+.interest-bar > span { display: block; height: 100%; background: var(--interest); }
+.report-details { display: flex; flex-direction: column; gap: 12px; min-width: 770px; padding: 14px 16px 18px 36px; background: var(--bg); }
+.report-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 16px; margin: 0; }
+.report-facts dt { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.report-facts dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.report-facts dd.muted { font-size: 12px; font-weight: 400; }
+.report-open { align-self: flex-start; font-weight: 600; }
+.report-total { font-weight: 700; }
+.report-total .is-interest { font-variant-numeric: tabular-nums; }
+.report-note { margin: 0; font-size: 13px; }

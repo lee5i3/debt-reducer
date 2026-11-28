@@ -172,6 +172,28 @@ type SimRow struct {
 	Left     debt.Money
 	BaseLeft debt.Money
 	Applies  bool
+	// Payoffs are the debts paid off this month with the change.
+	Payoffs []SimPayoff
+	// BasePayoffs name the debts the current plan pays off this month.
+	BasePayoffs []string
+}
+
+// SimPayoff is a debt paid off in a simulated month. Sooner is how many
+// months before the current plan that is (negative: later).
+type SimPayoff struct {
+	Name   string
+	Sooner int
+}
+
+// Diff says how the payoff moved, e.g. "3 months sooner" or "same month".
+func (p SimPayoff) Diff() string {
+	switch {
+	case p.Sooner > 0:
+		return fmt.Sprintf("%d %s sooner", p.Sooner, plural(p.Sooner, "month", "months"))
+	case p.Sooner < 0:
+		return fmt.Sprintf("%d %s later", -p.Sooner, plural(-p.Sooner, "month", "months"))
+	}
+	return "same month"
 }
 
 func monthShort(t time.Time) string { return t.Format("Jan 2006") }
@@ -443,10 +465,17 @@ func (f PromoFix) Names() string {
 func (f PromoFix) Detail() string {
 	if len(f.Misses) == 1 {
 		m := f.Misses[0]
+		if m.Target {
+			return "Your target is " + monthShort(m.Ends) + " and " + m.Left.String() + " would still be owed then."
+		}
 		return "Its promotion ends " + date(m.Ends) + " with " + m.Left.String() + " still owed."
 	}
 	parts := make([]string, len(f.Misses))
 	for i, m := range f.Misses {
+		if m.Target {
+			parts[i] = fmt.Sprintf("%s: %s owed at its %s target", m.Debt, m.Left, monthShort(m.Ends))
+			continue
+		}
 		parts[i] = fmt.Sprintf("%s: %s owed when it ends %s", m.Debt, m.Left, date(m.Ends))
 	}
 	return strings.Join(parts, "; ") + "."

@@ -17,6 +17,9 @@ type PromoMiss struct {
 	// (not months already marked or set by hand).
 	Owed     Money `json:"owed"`
 	Payments int   `json:"payments"`
+	// Target is a payoff target the user set (Debt.PayoffBy), not a
+	// promotion: Ends is the target month and Owed the debt's balance.
+	Target bool `json:"target,omitempty"`
 }
 
 // PaidInTime is what the plan pays off the purchase before it ends.

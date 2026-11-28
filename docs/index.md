@@ -22,9 +22,10 @@ what each debt gets, how much interest you pay, and when each one is paid off.
 
 | Page | What it's for |
 |------|---------------|
-| [Debts](debts.md) | Keep every balance in one place, including 0% promotional purchases. Pause a debt to leave it out of the plan. |
+| [Debts](debts.md) | Keep every balance in one place, including 0% promotional purchases. Pause a debt to leave it out of the plan, or choose one to pay off first. |
 | [Plan](plan.md) | Pick a strategy and a monthly amount. Each month shows what to pay on every debt. Mark payments Paid or Skipped as you go. |
 | [Simulate](simulate.md) | Try a one-time payment (a bonus or tax refund) or a bigger monthly payment, see what it saves, then add it to your plan. |
+| [Reports](reports.md) | See every debt at a glance: when it's paid off, what it costs in interest, and its details. |
 | [Settings](settings.md) | Move your data to another folder, switch between dark and light, and change how the plan is shown. |
 
 ## Private by design

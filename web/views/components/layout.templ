@@ -32,6 +32,10 @@ templ Layout(s Shell, title string) {
 								@IconBolt()
 								Simulate
 							</a>
+							<a href="/reports" class="nav-item" aria-current={ Current(s.Active == "reports") }>
+								@IconReports()
+								Reports
+							</a>
 						} else {
 							<span class="nav-item" aria-disabled="true" title="Add a debt to see your plan">
 								@IconPlan()
@@ -40,6 +44,10 @@ templ Layout(s Shell, title string) {
 							<span class="nav-item" aria-disabled="true" title="Add a debt to try changes">
 								@IconBolt()
 								Simulate
+							</span>
+							<span class="nav-item" aria-disabled="true" title="Add a debt to see reports">
+								@IconReports()
+								Reports
 							</span>
 						}
 						<a href="/debts" class="nav-item" aria-current={ Current(s.Active == "debts") }>

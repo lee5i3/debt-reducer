@@ -56,9 +56,15 @@ func (m PlanMonth) Marks() (paid, skipped, total int) {
 
 // TrackedPlan is the saved plan with its history and projection.
 type TrackedPlan struct {
-	Set           bool // false until the user sets up a plan
-	Strategy      debt.Strategy
-	Order         debt.Order // for a custom plan
+	Set      bool // false until the user sets up a plan
+	Strategy debt.Strategy
+	Order    debt.Order // for a custom plan
+	// Primary names the debt paid off first, while it's active and still
+	// owed ("" otherwise).
+	Primary   string
+	PrimaryID int64
+	// Targets are the payoff targets of debts still owed.
+	Targets       []PayoffTarget
 	MonthlyBudget debt.Money
 	MinimumTotal  debt.Money
 	Extra         debt.Money // on top of the minimums (0 with a fixed total)
@@ -77,7 +83,7 @@ type TrackedPlan struct {
 	// PromoFix is the smallest whole-dollar amount that, added to every
 	// month's payment, clears all of PromoMisses in time (0 when none).
 	PromoFix debt.Money
-	Error       string // why the projection couldn't be calculated
+	Error    string // why the projection couldn't be calculated
 }
 
 // Next returns the next month to mark, or nil when everything is paid.
@@ -134,6 +140,9 @@ type Projection struct {
 // PlanService manages the saved, tracked plan.
 type PlanService interface {
 	Tracked(ctx context.Context) (*TrackedPlan, error)
+	// PreviewTarget is what a payoff target for a debt would do to the
+	// plan, before it's saved (nil when the debt isn't in the plan).
+	PreviewTarget(ctx context.Context, debtID int64, month time.Time) (*TargetPreview, error)
 	// Setup saves the plan. A budget above 0 is a fixed monthly total;
 	// otherwise the plan pays the minimums plus extra.
 	Setup(ctx context.Context, s debt.Strategy, o debt.Order, budget, extra debt.Money, start time.Time) error
@@ -362,6 +371,7 @@ func (p *planService) project(st *state, extra func(i int) debt.Money) (*debt.Pl
 		MonthlyBudget: st.budget(),
 		Strategy:      st.strategy(),
 		Order:         st.settings.Order.Normalize(),
+		First:         st.settings.Primary,
 		StartDate:     st.next,
 		RoundUp:       st.roundUp,
 		Adjust: func(period int, _ debt.Money) debt.Money {
@@ -386,6 +396,70 @@ func (p *planService) project(st *state, extra func(i int) debt.Money) (*debt.Pl
 	// just the sum.
 	planned, err := p.calc.Plan(req)
 	if err != nil {
+		return nil, err
+	}
+	// Debts marked paid keep what they were paid, and one marked skipped
+	// gets nothing, its planned money dropped from the month. The rest of
+	// the month's money goes to the debts not marked yet, by deadline and
+	// strategy as usual. So if the plan changed since a debt was marked (a
+	// target, a primary debt, a new strategy), what's been paid counts
+	// against the month: nothing is lost and nothing is paid twice. The
+	// unmarked debts always get at least their minimums.
+	minimum := map[int64]debt.Money{}
+	for _, d := range st.active {
+		minimum[d.ID] = d.MinimumPayment
+	}
+	// The month's money: what the plan has for it (its amount, any edit or
+	// one-time payment), not what the first run spent, which can leave cents
+	// over when payments are rounded to dollars.
+	planTotal := req.MonthlyBudget
+	if req.Adjust != nil {
+		planTotal = req.Adjust(0, req.MonthlyBudget)
+	}
+	var skipped, floor debt.Money
+	setAmounts := map[int64]debt.Money{}
+	fixed := map[int64]bool{}
+	for k, v := range st.allocs[st.next] {
+		setAmounts[k] = v
+	}
+	for _, pay := range planned.Schedule[0].Payments {
+		row, ok := markedRow(st.partial, pay.DebtID)
+		switch {
+		case !ok:
+			least := minimum[pay.DebtID]
+			if v, set := setAmounts[pay.DebtID]; set {
+				least = v
+			}
+			floor += min(least, pay.Amount)
+		case row.Status == debt.MonthSkipped:
+			skipped += pay.Amount
+			setAmounts[pay.DebtID], fixed[pay.DebtID] = 0, true
+		default:
+			floor += row.Paid
+			setAmounts[pay.DebtID], fixed[pay.DebtID] = row.Paid, true
+		}
+	}
+	budget0 := max(planTotal-skipped, floor)
+	marked := req
+	marked.Adjust = func(period int, budget debt.Money) debt.Money {
+		if period == 0 {
+			return budget0
+		}
+		return req.Adjust(period, budget)
+	}
+	marked.Allocate = func(period int) map[int64]debt.Money {
+		if period == 0 {
+			return setAmounts
+		}
+		return req.Allocate(period)
+	}
+	marked.Fixed = func(period int) map[int64]bool {
+		if period == 0 {
+			return fixed
+		}
+		return nil
+	}
+	if planned, err = p.calc.Plan(marked); err != nil {
 		return nil, err
 	}
 	first := map[int64]debt.Money{}
@@ -414,11 +488,147 @@ func (p *planService) project(st *state, extra func(i int) debt.Money) (*debt.Pl
 	return p.calc.Plan(req)
 }
 
+// PayoffTarget is a debt the user wants paid off by Month.
+type PayoffTarget struct {
+	DebtID int64
+	Name   string
+	Month  time.Time
+}
+
+// TargetPreview is what a payoff target would do, before it's saved. The
+// monthly payment stays the same: the plan moves money to the debt.
+type TargetPreview struct {
+	Natural time.Time  // the month the plan pays it off without a target
+	Month   time.Time  // the target month
+	PaidOff time.Time  // when the plan with the target pays the debt off
+	Fits    bool       // the plan meets it from the same monthly payment
+	Pays    debt.Money // what the plan pays the debt next month with the target
+	PaysNow debt.Money // ...and as the plan is now
+	Saved   debt.Money // interest on this debt the target saves
+	Left    debt.Money // still owed at the target when it doesn't fit
+	Raise   debt.Money // whole dollars more each month that would meet it
+}
+
+// Shift is how much more the debt gets next month, which the other debts'
+// extra gives up.
+func (t TargetPreview) Shift() debt.Money { return max(t.Pays-t.PaysNow, 0) }
+
+func (p *planService) PreviewTarget(ctx context.Context, debtID int64, month time.Time) (*TargetPreview, error) {
+	st, err := p.load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// The plan as it would be without this debt's target, and with the
+	// one being tried.
+	withTarget := func(target *time.Time) (*state, bool) {
+		s := *st
+		s.active = make([]debt.Debt, len(st.active))
+		found := false
+		for i, d := range st.active {
+			if d.ID == debtID {
+				d.PayoffBy, found = target, true
+			}
+			s.active[i] = d
+		}
+		return &s, found
+	}
+	without, found := withTarget(nil)
+	if !found {
+		return nil, nil
+	}
+	now, err := p.project(without, nil)
+	if err != nil || now == nil {
+		return nil, err
+	}
+	pv := &TargetPreview{Natural: payoffMonth(now, debtID, st.next), Fits: true}
+	if month.IsZero() {
+		return pv, nil
+	}
+	month = time.Date(month.Year(), month.Month(), 1, 0, 0, 0, 0, time.Local)
+	pv.Month = month
+	with, _ := withTarget(&month)
+	plan, err := p.project(with, nil)
+	if err != nil {
+		return nil, err
+	}
+	pv.PaysNow, _ = firstPayment(now, debtID)
+	pv.Pays, _ = firstPayment(plan, debtID)
+	pv.Saved = max(debtInterest(now, debtID)-debtInterest(plan, debtID), 0)
+	pv.PaidOff = payoffMonth(plan, debtID, st.next)
+	var misses []debt.PromoMiss
+	for _, m := range plan.PromoMisses {
+		if m.Target && m.DebtID == debtID {
+			pv.Fits, pv.Left = false, m.Left
+			misses = append(misses, m)
+		}
+	}
+	pv.Raise = p.raiseFor(with, misses, func(pl *debt.Plan) bool {
+		for _, m := range pl.PromoMisses {
+			if m.Target && m.DebtID == debtID {
+				return false
+			}
+		}
+		return true
+	})
+	return pv, nil
+}
+
+// payoffMonth is the month (counted from next) the plan pays a debt off.
+func payoffMonth(plan *debt.Plan, debtID int64, next time.Time) time.Time {
+	if plan == nil {
+		return time.Time{}
+	}
+	for i, m := range plan.Schedule {
+		for _, pay := range m.Payments {
+			if pay.DebtID == debtID && pay.PaidOff {
+				return next.AddDate(0, i, 0)
+			}
+		}
+	}
+	return time.Time{}
+}
+
+// firstPayment is what the plan pays a debt in its first month.
+func firstPayment(plan *debt.Plan, debtID int64) (debt.Money, bool) {
+	if plan == nil || len(plan.Schedule) == 0 {
+		return 0, false
+	}
+	for _, pay := range plan.Schedule[0].Payments {
+		if pay.DebtID == debtID {
+			return pay.Amount, true
+		}
+	}
+	return 0, false
+}
+
+// debtInterest is the interest a plan charges one debt.
+func debtInterest(plan *debt.Plan, debtID int64) debt.Money {
+	var total debt.Money
+	if plan == nil {
+		return 0
+	}
+	for _, m := range plan.Schedule {
+		for _, pay := range m.Payments {
+			if pay.DebtID == debtID {
+				total += pay.Interest
+			}
+		}
+	}
+	return total
+}
+
 // promoFix finds the smallest whole-dollar amount that, paid on top of
 // every month, leaves no promotional purchase owing when it expires. It
 // reruns the plan with more each month (a binary search), so one raise of
 // this size is enough, rather than an estimate that may fall short.
 func (p *planService) promoFix(st *state, misses []debt.PromoMiss) debt.Money {
+	return p.raiseFor(st, misses, func(plan *debt.Plan) bool { return len(plan.PromoMisses) == 0 })
+}
+
+// raiseFor finds the smallest whole-dollar raise of the monthly payment
+// after which ok holds for the plan (0 when misses is empty or no raise
+// does it).
+func (p *planService) raiseFor(st *state, misses []debt.PromoMiss, ok func(*debt.Plan) bool) debt.Money {
 	if len(misses) == 0 {
 		return 0
 	}
@@ -430,7 +640,7 @@ func (p *planService) promoFix(st *state, misses []debt.PromoMiss) debt.Money {
 		raised.settings.MonthlyBudget = 0
 		raised.settings.Extra = extra + debt.Money(dollars*100)
 		plan, err := p.project(&raised, nil)
-		return err == nil && plan != nil && len(plan.PromoMisses) == 0
+		return err == nil && plan != nil && ok(plan)
 	}
 	// Paying everything that's short on top of each month certainly clears it.
 	var hi int64
@@ -546,6 +756,12 @@ func (p *planService) Tracked(ctx context.Context) (*TrackedPlan, error) {
 	}
 	for _, d := range st.active {
 		tp.Owed += d.Balance
+		if d.ID == st.settings.Primary && d.Balance > 0 {
+			tp.Primary, tp.PrimaryID = d.Name, d.ID
+		}
+		if d.PayoffBy != nil && d.Balance > 0 {
+			tp.Targets = append(tp.Targets, PayoffTarget{DebtID: d.ID, Name: d.Name, Month: *d.PayoffBy})
+		}
 	}
 	if tp.StartTotal == 0 {
 		tp.StartTotal = tp.Owed
