@@ -14,10 +14,12 @@ type PlanRepository interface {
 	Months(ctx context.Context) ([]debt.MonthRecord, error)
 	// SetOverride stores (or with nil clears) an edited payment for a month.
 	SetOverride(ctx context.Context, month time.Time, amount *debt.Money) error
-	// Record marks a month paid or skipped with what each debt got. It does
-	// not change the debts; what's left is worked out from these records.
+	// Record stores a month's marked debts (each with its own status),
+	// replacing what was stored for it, and the month's status: paid or
+	// skipped once every debt is marked, "" while some are still to mark.
+	// It does not change the debts; what's left is worked out from these.
 	Record(ctx context.Context, rec debt.MonthRecord) error
-	// Undo un-marks a month.
+	// Undo un-marks a month and every debt in it.
 	Undo(ctx context.Context, month time.Time) error
 	// SetExtra stores (or with nil removes) a one-time payment for a month.
 	SetExtra(ctx context.Context, month time.Time, amount *debt.Money) error
@@ -74,7 +76,7 @@ func (r *planRepo) Months(ctx context.Context) ([]debt.MonthRecord, error) {
 	}
 
 	drows, err := r.db.QueryContext(ctx,
-		`SELECT month, debt_id, debt_name, before_cents, interest_cents, paid_cents, minimum_cents, left_cents, role
+		`SELECT month, debt_id, debt_name, before_cents, interest_cents, paid_cents, minimum_cents, left_cents, role, status
 		   FROM plan_month_debts ORDER BY month, rowid`)
 	if err != nil {
 		return nil, err
@@ -83,7 +85,7 @@ func (r *planRepo) Months(ctx context.Context) ([]debt.MonthRecord, error) {
 	for drows.Next() {
 		var key string
 		var d debt.MonthDebt
-		if err := drows.Scan(&key, &d.DebtID, &d.Name, &d.Before, &d.Interest, &d.Paid, &d.Minimum, &d.Left, &d.Role); err != nil {
+		if err := drows.Scan(&key, &d.DebtID, &d.Name, &d.Before, &d.Interest, &d.Paid, &d.Minimum, &d.Left, &d.Role, &d.Status); err != nil {
 			return nil, err
 		}
 		if i, ok := index[key]; ok {
@@ -123,9 +125,9 @@ func (r *planRepo) Record(ctx context.Context, rec debt.MonthRecord) error {
 		}
 		for _, d := range rec.Debts {
 			if _, err := tx.ExecContext(ctx,
-				`INSERT INTO plan_month_debts (month, debt_id, debt_name, before_cents, interest_cents, paid_cents, minimum_cents, left_cents, role)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				key, d.DebtID, d.Name, d.Before, d.Interest, d.Paid, min(d.Minimum, d.Paid), d.Left, d.Role); err != nil {
+				`INSERT INTO plan_month_debts (month, debt_id, debt_name, before_cents, interest_cents, paid_cents, minimum_cents, left_cents, role, status)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				key, d.DebtID, d.Name, d.Before, d.Interest, d.Paid, min(d.Minimum, d.Paid), d.Left, d.Role, d.Status); err != nil {
 				return err
 			}
 		}
@@ -180,10 +182,12 @@ func (r *planRepo) SetExtra(ctx context.Context, month time.Time, amount *debt.M
 	return err
 }
 
-// dropEmpty removes a month row that no longer holds anything.
+// dropEmpty removes a month row that no longer holds anything (a month
+// with some debts marked keeps its row: they're stored under it).
 func (r *planRepo) dropEmpty(ctx context.Context, month time.Time) error {
 	_, err := r.db.ExecContext(ctx,
-		`DELETE FROM plan_months WHERE month = ? AND status = '' AND override_cents IS NULL AND extra_cents IS NULL`,
+		`DELETE FROM plan_months WHERE month = ? AND status = '' AND override_cents IS NULL AND extra_cents IS NULL
+		    AND NOT EXISTS (SELECT 1 FROM plan_month_debts d WHERE d.month = plan_months.month)`,
 		monthKey(month))
 	return err
 }

@@ -68,6 +68,22 @@ type account struct {
 	payoff   time.Time
 	months   int
 	order    int
+	promos   []PromoItem // what's left on each purchase, earliest expiring first
+	owed     []Money     // what each purchase owed when the plan started
+	set      []int       // periods whose payment was set (Allocate), oldest first
+}
+
+// openPayments counts the payments before end that the plan can still
+// change: months with a set amount (marked, or edited per account) don't
+// count, as more money each month wouldn't reach them.
+func (a *account) openPayments(end, start time.Time) int {
+	n := paymentsLeft(end, start, 0, a.DueDay)
+	for _, q := range a.set {
+		if dueDate(start, q, a.DueDay).Before(end) {
+			n--
+		}
+	}
+	return max(n, 0)
 }
 
 // Plan simulates month-by-month payments starting at req.StartDate.
@@ -77,6 +93,11 @@ type account struct {
 // debts in the order chosen by the strategy. Minimums freed up by paid-off
 // debts roll into the extra amount automatically because the budget stays
 // constant.
+//
+// Promotional purchases come before the strategy: after the minimums, a
+// promotional account gets what it needs to clear each purchase before it
+// expires (see promoDue), soonest deadline first. Purchases the budget
+// can't clear in time are listed in Plan.PromoMisses.
 func (c *Calculator) Plan(req PlanRequest) (*Plan, error) {
 	if len(req.Debts) == 0 {
 		return nil, ErrNoDebts
@@ -113,7 +134,11 @@ func (c *Calculator) Plan(req PlanRequest) (*Plan, error) {
 	accounts := make([]*account, len(req.Debts))
 	var startingBalance Money
 	for i, d := range req.Debts {
-		accounts[i] = &account{Debt: d, index: i, balance: d.Balance}
+		a := &account{Debt: d, index: i, balance: d.Balance, promos: sortPromos(d.Promos)}
+		for _, p := range a.promos {
+			a.owed = append(a.owed, p.Remaining)
+		}
+		accounts[i] = a
 		startingBalance += d.Balance
 	}
 
@@ -158,6 +183,7 @@ func (c *Calculator) Plan(req PlanRequest) (*Plan, error) {
 			target := a.MinimumPayment
 			if v, ok := alloc[a.ID]; ok {
 				target = v
+				a.set = append(a.set, period)
 			}
 			amt := minMoney(target, a.balance)
 			if amt > remaining {
@@ -176,22 +202,44 @@ func (c *Calculator) Plan(req PlanRequest) (*Plan, error) {
 			}
 		}
 
-		// 2. Apply extra money by strategy priority.
 		if req.Strategy == MinimumOnly {
 			remaining = min(remaining, extraOnly)
 		}
+
+		// 2. Top up promotional accounts so their purchases clear in time,
+		// soonest deadline first. A month with set amounts pays what was set.
+		for _, a := range promoOrder(accounts, start, period) {
+			if remaining <= 0 {
+				break
+			}
+			if _, ok := alloc[a.ID]; ok {
+				continue
+			}
+			p := payments[a.index]
+			due := promoDue(a.promos, start, period, a.DueDay) + p.Interest
+			if req.RoundUp {
+				due = UpToDollar(due)
+			}
+			amt := wholeUnlessClearing(min(max(due-p.Amount, 0), a.balance, remaining), a.balance, req.RoundUp)
+			a.balance -= amt
+			a.paid += amt
+			remaining -= amt
+			p.Amount += amt
+		}
+
+		// 3. Apply extra money by strategy priority.
 		for _, a := range prioritize(accounts, req.Strategy, req.Order) {
 			if remaining <= 0 {
 				break
 			}
-			amt := minMoney(remaining, a.balance)
+			amt := wholeUnlessClearing(minMoney(remaining, a.balance), a.balance, req.RoundUp)
 			a.balance -= amt
 			a.paid += amt
 			remaining -= amt
 			payments[a.index].Amount += amt
 		}
 
-		// 3. Record results in original debt order.
+		// 4. Record results in original debt order.
 		for _, a := range accounts {
 			p, ok := payments[a.index]
 			if !ok {
@@ -199,6 +247,7 @@ func (c *Calculator) Plan(req PlanRequest) (*Plan, error) {
 			}
 			p.Principal = p.Amount - p.Interest
 			p.Remaining = a.balance
+			plan.PromoMisses = append(plan.PromoMisses, a.payPromos(p.Principal, start, period)...)
 			if a.balance == 0 {
 				p.PaidOff = true
 				paidOffCount++
@@ -265,6 +314,48 @@ func (c *Calculator) Compare(req PlanRequest) ([]*Plan, error) {
 	return plans, nil
 }
 
+// promoOrder returns the open promotional accounts with purchases still
+// owing, the one whose next purchase expires soonest first.
+func promoOrder(accounts []*account, start time.Time, period int) []*account {
+	var out []*account
+	next := map[*account]time.Time{}
+	for _, a := range accounts {
+		if a.balance == 0 {
+			continue
+		}
+		for _, p := range a.promos {
+			if p.Remaining > 0 && dueDate(start, period, a.DueDay).Before(p.Ends) {
+				next[a] = p.Ends
+				out = append(out, a)
+				break
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return next[out[i]].Before(next[out[j]]) })
+	return out
+}
+
+// payPromos takes a period's principal off the account's purchases and
+// returns those that this was the last payment for and are still owing.
+func (a *account) payPromos(principal Money, start time.Time, period int) []PromoMiss {
+	if len(a.promos) == 0 {
+		return nil
+	}
+	d := Debt{Promos: a.promos}
+	d.PayPromos(principal)
+	var misses []PromoMiss
+	this, next := dueDate(start, period, a.DueDay), dueDate(start, period+1, a.DueDay)
+	for i, p := range a.promos {
+		if p.Remaining > 0 && this.Before(p.Ends) && !next.Before(p.Ends) {
+			misses = append(misses, PromoMiss{
+				DebtID: a.ID, Debt: a.Name, Ends: p.Ends, Left: p.Remaining,
+				Owed: a.owed[i], Payments: a.openPayments(p.Ends, start),
+			})
+		}
+	}
+	return misses
+}
+
 // prioritize returns open accounts ordered by who receives extra money first.
 func prioritize(accounts []*account, s Strategy, o Order) []*account {
 	open := make([]*account, 0, len(accounts))
@@ -321,4 +412,14 @@ func dueDate(start time.Time, period, dueDay int) time.Time {
 		dueDay = last
 	}
 	return time.Date(first.Year(), first.Month(), dueDay, 0, 0, 0, 0, start.Location())
+}
+
+// wholeUnlessClearing drops the cents from an extra payment when payments
+// are rounded to whole dollars, unless it's the payment that clears the
+// debt (which has to be exact). The cents stay unspent that month.
+func wholeUnlessClearing(amt, balance Money, round bool) Money {
+	if !round || amt >= balance {
+		return amt
+	}
+	return amt / 100 * 100
 }

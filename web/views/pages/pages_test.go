@@ -486,9 +486,16 @@ func TestMonthRowExtraLine(t *testing.T) {
 	if strings.Count(html, "extra-line") != 1 {
 		t.Errorf("want one extra line, got %d", strings.Count(html, "extra-line"))
 	}
-	// Visa's row shows the minimum part and the base role.
-	if !strings.Contains(txt, "Visa $120.00 $10.00 $1,000.00 Minimum") {
+	// Visa's row shows the minimum part; in the current month its own
+	// Paid / Skip menu takes the role's place.
+	if !strings.Contains(txt, "Visa $120.00 $10.00 $1,000.00 Mark Paid $300.00 Skip Edit amount") {
 		t.Errorf("visa row text: %s", txt)
+	}
+	// Other months keep the role.
+	later := m
+	later.Next = false
+	if !strings.Contains(text(render(t, monthRow(later, true))), "Visa $120.00 $10.00 $1,000.00 Minimum") {
+		t.Error("an upcoming month's rows show the role")
 	}
 	if !strings.Contains(tag(html, "<details", "month-details"), "open") {
 		t.Error("current month should be open with expandCurrent")
@@ -612,7 +619,7 @@ func TestStatusMenuCurrentAndUpcoming(t *testing.T) {
 	up := service.PlanMonth{Month: d(2027, time.April, 1)}
 	html = render(t, statusMenu(up))
 	btns := buttons(html)
-	for _, label := range []string{"Paid", "Skip"} {
+	for _, label := range []string{"Mark all paid", "Skip all"} {
 		if b, ok := btns[label]; !ok || !b.disabled {
 			t.Errorf("upcoming %s should be disabled: %+v", label, btns)
 		}
@@ -625,6 +632,52 @@ func TestStatusMenuCurrentAndUpcoming(t *testing.T) {
 	}
 	if !strings.Contains(html, "Pay or skip the current month first.") {
 		t.Error("missing note")
+	}
+}
+
+// Debts are marked one by one in the current month: each has its own menu,
+// and the month's pill counts the marks.
+func TestDebtMenus(t *testing.T) {
+	jan := d(2027, time.January, 1)
+	m := service.PlanMonth{Month: jan, Next: true, CanUndo: true, Debts: []debt.MonthDebt{
+		{DebtID: 1, Name: "Visa", Paid: 30000, Minimum: 12000, Role: debt.RoleExtra, Status: debt.MonthPaid},
+		{DebtID: 2, Name: "Car", Paid: 0, Interest: 500, Role: debt.RoleSkipped, Status: debt.MonthSkipped},
+		{DebtID: 3, Name: "Store", Paid: 2500, Minimum: 2500, Role: debt.RolePaidOff},
+	}}
+	html := render(t, monthRow(m, true))
+	txt := text(html)
+	for _, want := range []string{"2 of 3 marked", "Current · 2/3", "Remove Paid", "Remove Skip", "Paid $25.00", "Mark the rest paid", "Skip the rest", "Remove marks"} {
+		if !strings.Contains(txt, want) {
+			t.Errorf("missing %q in %s", want, txt)
+		}
+	}
+	for _, form := range []string{"debts/1/undo", "debts/2/undo", "debts/3/paid", "debts/3/skip"} {
+		if tag(html, "<form", `action="/plan/months/2027-01/`+form+`"`) == "" {
+			t.Errorf("missing %s form", form)
+		}
+	}
+	if strings.Contains(html, "debts/1/paid") || strings.Contains(html, "debts/3/undo") {
+		t.Error("a marked debt can only be taken back; an unmarked one only marked")
+	}
+	if !strings.Contains(txt, "Store Paid off") {
+		t.Error("the debt this month pays off is tagged")
+	}
+
+	// A finished month with both: "Done", and its marks can be taken back.
+	done := m
+	done.Next, done.Status = false, debt.MonthPaid
+	done.Debts = m.Debts[:2]
+	txt = text(render(t, monthRow(done, false)))
+	for _, want := range []string{"1 paid · 1 skipped", "Done", "Remove marks"} {
+		if !strings.Contains(txt, want) {
+			t.Errorf("finished month: missing %q in %s", want, txt)
+		}
+	}
+
+	// An older finished month: roles, no menus.
+	done.CanUndo = false
+	if html := render(t, monthRow(done, false)); strings.Contains(html, "debt-menu") {
+		t.Error("older months have no debt menus")
 	}
 }
 
@@ -790,6 +843,23 @@ func TestPlanPageRenders(t *testing.T) {
 	if !strings.Contains(html, "The first month can't change") {
 		t.Error("locked setup should explain")
 	}
+	if strings.Contains(html, "promo-misses") {
+		t.Error("no promo warning when every purchase clears in time")
+	}
+
+	// A promotional purchase the plan can't clear in time.
+	plan.PromoMisses = []debt.PromoMiss{{DebtID: 2, Debt: "Store", Ends: d(2027, 2, 1), Left: 32590, Owed: 150000, Payments: 3}}
+	html = render(t, PlanPage(PlanData{Plan: plan, Rows: plan.Months}))
+	txt = text(html)
+	for _, want := range []string{"Store: promotion ends in 3 payments", "Feb 1, 2027", "Fix my plan",
+		"The plan pays $1,174.10 of $1,500.00 in time", "$325.90 left when it ends · about $109/mo more clears it"} {
+		if !strings.Contains(txt, want) {
+			t.Errorf("promo alert: missing %q", want)
+		}
+	}
+	if !strings.Contains(html, `style="width:78%;"`) || tag(html, "<a", `href="/plan/setup?fix=promo"`, "promo-alert-fix") == "" {
+		t.Error("promo alert: bar at 78% and a link to plan setup")
+	}
 
 	// Edit dialog.
 	html = render(t, PlanPage(PlanData{Plan: &service.TrackedPlan{Set: true}, Dialog: "edit", Edit: EditForm{Month: d(2027, 1, 1), Plan: 20000,
@@ -824,5 +894,45 @@ func TestSimulateAndErrorPages(t *testing.T) {
 	html = render(t, ErrorPage(components.Shell{}, "Something went wrong"))
 	if tag(html, "<div", `class="alert"`) == "" || !strings.Contains(html, "Something went wrong") {
 		t.Error("error page should show the message as an alert")
+	}
+}
+
+// "Fix my plan" opens Plan setup with a tooltip suggesting the extra.
+func TestPromoFixTip(t *testing.T) {
+	one := []debt.PromoMiss{{Debt: "Home Depot", Ends: d(2027, 2, 28), Left: 32590, Payments: 4}}
+	f := NewPromoFix(one, 8200, 0, 76000)
+	if f.Add != 8200 || f.NewExtra != 8200 || f.NewTotal != 84200 {
+		t.Fatalf("fix = %+v, want +$82 making $842", f)
+	}
+	if NewPromoFix(nil, 0, 0, 76000) != nil {
+		t.Error("nothing short: no fix")
+	}
+	// An extra already set goes up by the suggestion.
+	if g := NewPromoFix(one, 8200, 5000, 76000); g.NewExtra != 13200 || g.NewTotal != 89200 {
+		t.Errorf("with $50 extra: %+v", g)
+	}
+
+	html := render(t, setupForm(SetupForm{Strategy: debt.Avalanche, Pay: "min", MinTotal: 76000, Fix: f}, true))
+	txt := text(html)
+	for _, want := range []string{"+$82/mo clears Home Depot in time", "Its promotion ends Feb 28, 2027 with $325.90 still owed.",
+		"your monthly payment would be $842.00", "Add $82.00 extra", "Not now"} {
+		if !strings.Contains(txt, want) {
+			t.Errorf("missing %q in %s", want, txt)
+		}
+	}
+	if tag(html, "<button", `data-fix-apply="82.00"`) == "" || !strings.Contains(tag(html, "<fieldset"), "is-fix") {
+		t.Error("the button carries the new extra and the field is marked")
+	}
+	if strings.Contains(render(t, setupForm(SetupForm{Pay: "min"}, true)), "data-fix-tip") {
+		t.Error("no tooltip without a fix")
+	}
+
+	// Several purchases: named together, each detailed.
+	two := NewPromoFix([]debt.PromoMiss{one[0], {Debt: "Lowe's", Ends: d(2027, 6, 1), Left: 10000, Payments: 7}}, 0, 0, 76000)
+	if two.Names() != "Home Depot and Lowe's" || two.Add != 8200+1500 {
+		t.Errorf("two: names %q add %s", two.Names(), two.Add)
+	}
+	if want := "Home Depot: $325.90 owed when it ends Feb 28, 2027; Lowe's: $100.00 owed when it ends Jun 1, 2027."; two.Detail() != want {
+		t.Errorf("detail %q", two.Detail())
 	}
 }

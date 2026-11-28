@@ -109,6 +109,13 @@ templ SettingsDialog(s Shell) {
 								<span>Show the current month's payments by default on the Plan page.</span>
 							</label>
 						</div>
+						<div class="setting" data-setting>
+							<div class="setting-name"><span>Plan: </span><strong>Round payments up to whole dollars</strong></div>
+							<label class="setting-check">
+								<input type="checkbox" name="round_up" value="1" checked?={ s.Settings.RoundUp }/>
+								<span>Pay each debt's minimum rounded up to the next dollar, so payments have no cents (for example $62.39 becomes $63.00). A final payment that clears a debt is still the exact amount.</span>
+							</label>
+						</div>
 						<p class="setting-desc">Strategy and monthly payment are set up on the Plan page.</p>
 					</section>
 					<p class="muted settings-empty" data-settings-empty hidden>No settings match your search.</p>

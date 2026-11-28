@@ -43,6 +43,7 @@ func NewRouter(h *handler.Handler) (http.Handler, error) {
 		r.Route("/plan/months/{month}", func(r chi.Router) {
 			r.Get("/edit", h.EditMonthPage)
 			r.Post("/edit", h.SaveMonthEdit)
+			r.Post("/debts/{id}/{action}", h.MarkDebt)
 			r.Post("/{action}", h.MarkMonth)
 		})
 		r.Get("/simulate", h.SimulatePage)

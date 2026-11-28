@@ -3,6 +3,7 @@ package handler_test
 import (
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/lee5i3/debt-reducer/internal/debt"
@@ -60,8 +61,32 @@ func TestSaveSettings(t *testing.T) {
 	// Unchecked box turns expand_current off.
 	form = url.Values{"theme": {"dark"}, "notice_seconds": {"0"}, "back": {"/"}}
 	wantRedirect(t, e.postForm("/settings", form))
-	if p := e.prefs(); p.Theme != debt.ThemeDark || p.ExpandCurrent || p.NoticeSeconds != 0 {
+	if p := e.prefs(); p.Theme != debt.ThemeDark || p.ExpandCurrent || p.NoticeSeconds != 0 || p.RoundUp {
 		t.Fatalf("saved prefs = %+v", p)
+	}
+}
+
+// Round payments up to whole dollars: on by default, a checkbox in the
+// Plan section of Settings.
+func TestSettingsRoundUp(t *testing.T) {
+	e := newEnv(t)
+	if !e.prefs().RoundUp {
+		t.Fatal("round-up should be on by default")
+	}
+	rec := e.get("/debts?settings=1")
+	wantBody(t, rec, "Round payments up to whole dollars")
+	if !strings.Contains(rec.Body.String(), `name="round_up" value="1" checked`) {
+		t.Error("checkbox should be checked")
+	}
+	form := url.Values{"theme": {"dark"}, "notice_seconds": {"5"}, "back": {"/"}}
+	wantRedirect(t, e.postForm("/settings", form))
+	if e.prefs().RoundUp {
+		t.Error("unchecked box should turn round-up off")
+	}
+	form.Set("round_up", "1")
+	wantRedirect(t, e.postForm("/settings", form))
+	if !e.prefs().RoundUp {
+		t.Error("checked box should turn round-up on")
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/lee5i3/debt-reducer/internal/debt"
@@ -187,6 +188,49 @@ func TestMarkMonthErrors(t *testing.T) {
 	}
 }
 
+func TestMarkDebt(t *testing.T) {
+	e := newEnv(t)
+	visa := e.addDebt("Visa", 4500, 120, 24.99)
+	store := e.addDebt("Store", 300, 35, 18)
+	e.setupPlan(0)
+	month := thisMonth()
+	base := "/plan/months/" + monthParam(month) + "/debts/"
+	id := func(d debt.Debt) string { return strconv.FormatInt(d.ID, 10) }
+
+	u := wantRedirect(t, e.postForm(base+id(visa)+"/paid", nil))
+	if u.Query().Get("msg") != "debt-paid" || u.Query().Get("name") != "Visa" {
+		t.Fatalf("Location = %s", u)
+	}
+	rec := e.get(u.String())
+	wantStatus(t, rec, http.StatusOK)
+	wantBody(t, rec, "Visa marked paid for "+month.Format("January 2006")+".", "1 of 2 marked")
+	if tp, _ := e.plans.Tracked(e.ctx); tp.MarkedCount != 0 {
+		t.Fatalf("month done after one debt: marked=%d", tp.MarkedCount)
+	}
+
+	// Marking it twice is a user error, shown on the plan.
+	rec = e.postForm(base+id(visa)+"/skip", nil)
+	wantStatus(t, rec, http.StatusBadRequest)
+	wantBody(t, rec, "Visa is already marked")
+
+	u = wantRedirect(t, e.postForm(base+id(store)+"/skip", nil))
+	wantBody(t, e.get(u.String()), "Store skipped for "+month.Format("January 2006")+". Its interest was added.")
+	tp, _ := e.plans.Tracked(e.ctx)
+	if tp.MarkedCount != 1 || tp.Months[0].Status != debt.MonthPaid {
+		t.Fatalf("after both: marked=%d status=%q", tp.MarkedCount, tp.Months[0].Status)
+	}
+
+	u = wantRedirect(t, e.postForm(base+id(store)+"/undo", nil))
+	wantBody(t, e.get(u.String()), "Store set back to upcoming for "+month.Format("January 2006")+".")
+	if tp, _ := e.plans.Tracked(e.ctx); tp.MarkedCount != 0 {
+		t.Fatalf("after undo: marked=%d, want the month open again", tp.MarkedCount)
+	}
+
+	// Unknown action and bad id are 404s.
+	wantStatus(t, e.postForm(base+id(store)+"/explode", nil), http.StatusNotFound)
+	wantStatus(t, e.postForm(base+"abc/paid", nil), http.StatusNotFound)
+}
+
 func TestEditMonth(t *testing.T) {
 	e := newEnv(t)
 	visa := e.addDebt("Visa", 4500, 120, 24.99)
@@ -313,4 +357,29 @@ func TestNoActiveDebtsStartsOnDebtList(t *testing.T) {
 	rec = e.get("/debts")
 	wantBody(t, rec, `href="/simulate"`)
 	wantNoBody(t, rec, `aria-disabled="true"`)
+}
+
+// "Fix my plan" opens Plan setup with the suggestion; plain setup doesn't.
+func TestPlanSetupFixPromo(t *testing.T) {
+	e := newEnv(t)
+	e.addDebt("Visa", 4500, 120, 24.99)
+	if _, err := e.debts.Create(e.ctx, debt.Debt{
+		Name: "Home Depot", Type: debt.TypePromo, MinimumPayment: debt.FromDollars(25), DueDay: 10, StartDate: today(),
+		Promos: []debt.PromoItem{{Remaining: debt.FromDollars(3000), Ends: thisMonth().AddDate(0, 2, 0)}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.setupPlan(0)
+
+	rec := e.get("/")
+	wantStatus(t, rec, http.StatusOK)
+	wantBody(t, rec, `href="/plan/setup?fix=promo"`)
+
+	rec = e.get("/plan/setup?fix=promo")
+	wantStatus(t, rec, http.StatusOK)
+	wantBody(t, rec, `id="setup-title"`, "clears Home Depot in time", "data-fix-apply=")
+
+	if body := e.get("/plan/setup").Body.String(); strings.Contains(body, `class="fix-tip"`) {
+		t.Error("plain setup has no tooltip")
+	}
 }

@@ -42,6 +42,7 @@ type SetupForm struct {
 	Months   []Option
 	MinTotal debt.Money
 	Error    string
+	Fix      *PromoFix // opened from a promo warning: what to change
 }
 
 // EditForm edits one upcoming month's payment.
@@ -208,7 +209,12 @@ func typeName(s debt.Strategy) string {
 
 // monthDetail is the small line under a month's name.
 func monthDetail(m service.PlanMonth, today time.Time) string {
+	paid, skipped, total := m.Marks()
 	switch {
+	case m.Upcoming() && paid+skipped > 0:
+		return fmt.Sprintf("%d of %d marked", paid+skipped, total)
+	case !m.Upcoming() && paid > 0 && skipped > 0:
+		return fmt.Sprintf("%d paid · %d skipped", paid, skipped)
 	case m.Status == debt.MonthSkipped:
 		return "Skipped: interest added, nothing paid"
 	case m.Extra > 0:
@@ -225,18 +231,75 @@ func monthDetail(m service.PlanMonth, today time.Time) string {
 	return ""
 }
 
+// mixed reports whether a finished month had debts both paid and skipped.
+func mixed(m service.PlanMonth) bool {
+	paid, skipped, _ := m.Marks()
+	return paid > 0 && skipped > 0
+}
+
+// marked counts the debts marked so far in a month.
+func marked(m service.PlanMonth) int {
+	paid, skipped, _ := m.Marks()
+	return paid + skipped
+}
+
 func statusText(m service.PlanMonth) string {
 	switch {
+	case m.Status == debt.MonthPaid && mixed(m):
+		return "Done"
 	case m.Status == debt.MonthPaid:
 		return "Paid"
 	case m.Status == debt.MonthSkipped:
 		return "Skipped"
+	case m.Next && marked(m) > 0:
+		_, _, total := m.Marks()
+		return fmt.Sprintf("Current · %d/%d", marked(m), total)
 	case m.Next:
 		return "Current"
 	case m.Edited:
 		return "Edited"
 	}
 	return "Upcoming"
+}
+
+// undoLabel is the month menu's item that takes back its marks.
+func undoLabel(m service.PlanMonth) string {
+	switch {
+	case m.Upcoming() || mixed(m):
+		return "Remove marks"
+	case m.Status == debt.MonthSkipped:
+		return "Remove Skip"
+	}
+	return "Remove Paid"
+}
+
+// debtMenus reports whether a month's debts get their own Paid/Skip menu:
+// the month under way, and the last month done (to take marks back).
+func debtMenus(m service.PlanMonth) bool { return m.Next || m.CanUndo }
+
+// debtStatusText is the label on a debt's pill in a month.
+func debtStatusText(x debt.MonthDebt) string {
+	switch x.Status {
+	case debt.MonthPaid:
+		return "Paid"
+	case debt.MonthSkipped:
+		return "Skipped"
+	}
+	return "Mark"
+}
+
+func debtStatusClass(x debt.MonthDebt) string {
+	switch x.Status {
+	case debt.MonthPaid:
+		return "is-paid"
+	case debt.MonthSkipped:
+		return "is-skipped"
+	}
+	return "is-mark"
+}
+
+func planDebtURL(t time.Time, id int64, action string) templ.SafeURL {
+	return templ.SafeURL(fmt.Sprintf("/plan/months/%s/debts/%d/%s", MonthParam(t), id, action))
 }
 
 func statusClass(m service.PlanMonth) string {
@@ -308,4 +371,96 @@ func baseRole(x debt.MonthDebt) string {
 		return debt.RoleMinimum
 	}
 	return x.Role
+}
+
+// paymentsText is "1 payment" or "3 payments".
+func paymentsText(n int) string {
+	if n == 1 {
+		return "1 payment"
+	}
+	return fmt.Sprintf("%d payments", n)
+}
+
+// promoPercent is how much of a purchase the plan pays before it ends.
+func promoPercent(m debt.PromoMiss) int {
+	if m.Owed <= 0 {
+		return 0
+	}
+	return max(0, min(100, int(m.PaidInTime()*100/m.Owed)))
+}
+
+// wholeDollars drops ".00" from a whole-dollar amount, e.g. "$109".
+func wholeDollars(m debt.Money) string { return strings.TrimSuffix(m.String(), ".00") }
+
+// inputDollars is an amount as typed in a money box, e.g. "1,234.56".
+func inputDollars(m debt.Money) string { return strings.TrimPrefix(m.String(), "$") }
+
+// PromoFix is what Plan setup suggests when opened from a promo warning:
+// Add more each month clears the purchases in Misses before they expire,
+// making the extra NewExtra and the monthly payment NewTotal.
+type PromoFix struct {
+	Misses   []debt.PromoMiss
+	Add      debt.Money
+	NewExtra debt.Money
+	NewTotal debt.Money
+}
+
+// NewPromoFix suggests raising the extra (what's paid on top of the
+// minimums now) by add, the amount the plan worked out clears every short
+// purchase. Without one (0), it falls back to each purchase's estimate.
+func NewPromoFix(misses []debt.PromoMiss, add, extra, minTotal debt.Money) *PromoFix {
+	if len(misses) == 0 {
+		return nil
+	}
+	f := &PromoFix{Misses: misses, Add: add}
+	if f.Add <= 0 {
+		for _, m := range misses {
+			f.Add += m.PerMonth()
+		}
+	}
+	f.NewExtra = max(extra, 0) + f.Add
+	f.NewTotal = minTotal + f.NewExtra
+	return f
+}
+
+// Names lists the accounts, e.g. "Home Depot" or "Home Depot and Lowe's".
+func (f PromoFix) Names() string {
+	var names []string
+	seen := map[string]bool{}
+	for _, m := range f.Misses {
+		if !seen[m.Debt] {
+			seen[m.Debt] = true
+			names = append(names, m.Debt)
+		}
+	}
+	if len(names) <= 1 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+// Detail says what's short: one purchase, or each of several.
+func (f PromoFix) Detail() string {
+	if len(f.Misses) == 1 {
+		m := f.Misses[0]
+		return "Its promotion ends " + date(m.Ends) + " with " + m.Left.String() + " still owed."
+	}
+	parts := make([]string, len(f.Misses))
+	for i, m := range f.Misses {
+		parts[i] = fmt.Sprintf("%s: %s owed when it ends %s", m.Debt, m.Left, date(m.Ends))
+	}
+	return strings.Join(parts, "; ") + "."
+}
+
+// fixText says how much more each month clears the purchase: the plan's
+// worked-out amount (fix, which covers every short purchase), or an
+// estimate when there's none.
+func fixText(m debt.PromoMiss, fix debt.Money, count int) string {
+	switch {
+	case fix > 0 && count > 1:
+		return wholeDollars(fix) + "/mo more clears them all"
+	case fix > 0:
+		return wholeDollars(fix) + "/mo more clears it"
+	}
+	return "about " + wholeDollars(m.PerMonth()) + "/mo more clears it"
 }

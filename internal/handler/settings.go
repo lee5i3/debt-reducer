@@ -21,6 +21,7 @@ func (h *Handler) SaveSettings(w http.ResponseWriter, r *http.Request) {
 	p := debt.Preferences{
 		Theme:         debt.Theme(r.PostFormValue("theme")),
 		ExpandCurrent: r.PostFormValue("expand_current") == "1",
+		RoundUp:       r.PostFormValue("round_up") == "1",
 		NoticeSeconds: -1, // invalid unless the form sends a number
 	}
 	if n, err := strconv.Atoi(r.PostFormValue("notice_seconds")); err == nil {

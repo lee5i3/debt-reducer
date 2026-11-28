@@ -167,6 +167,22 @@ templ Layout(s Shell, title string) {
 					var open = document.querySelector("details.status-menu[open]");
 					if (open) { open.open = false; open.querySelector("summary").focus(); }
 				});
+					// Plan setup opened from "Fix my plan": the tooltip's button picks
+					// Min + extra and fills in the suggested extra; "Not now" closes it.
+					document.addEventListener("click", function (e) {
+						var add = e.target.closest ? e.target.closest("[data-fix-apply]") : null;
+						var dismiss = e.target.closest ? e.target.closest("[data-fix-dismiss]") : null;
+						if (!add && !dismiss) { return; }
+						var field = (add || dismiss).closest(".budget-field");
+						if (add) {
+							field.querySelector('input[name="pay"][value="extra"]').checked = true;
+							var input = field.querySelector('input[name="extra"]');
+							input.value = add.dataset.fixApply;
+							input.focus();
+						}
+						field.classList.remove("is-fix");
+						field.querySelector("[data-fix-tip]").remove();
+					});
 				// Settings popup: one section at a time, picked in the section list.
 				// Search looks across all sections and shows what matches; clearing
 				// it goes back to the picked section. In the desktop app the Data

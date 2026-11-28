@@ -64,7 +64,7 @@ func TestApplyRecorded(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			d := tt.debt()
 			got, row := applyRecorded(d, tt.status, tt.row)
-			tt.want.DebtID, tt.want.Name = d.ID, d.Name
+			tt.want.DebtID, tt.want.Name, tt.want.Status = d.ID, d.Name, tt.status
 			if row != tt.want {
 				t.Errorf("row = %+v\nwant  %+v", row, tt.want)
 			}
@@ -132,7 +132,7 @@ func TestReplay(t *testing.T) {
 	t.Run("month before the start month keeps the recorded row", func(t *testing.T) {
 		d := card()
 		d.StartDate = time.Date(2026, time.December, 3, 0, 0, 0, 0, time.Local)
-		recorded := debt.MonthDebt{DebtID: 1, Name: "Card (old)", Before: cents(1234), Interest: cents(12), Paid: cents(99), Minimum: cents(50), Left: cents(1147), Role: debt.RoleExtra}
+		recorded := debt.MonthDebt{DebtID: 1, Name: "Card (old)", Before: cents(1234), Interest: cents(12), Paid: cents(99), Minimum: cents(50), Left: cents(1147), Role: debt.RoleExtra, Status: debt.MonthPaid}
 		left, hist := replay([]debt.Debt{d}, []debt.MonthRecord{{Month: nov, Status: debt.MonthPaid, Debts: []debt.MonthDebt{recorded}}})
 		if len(hist[0]) != 1 || hist[0][0] != recorded {
 			t.Errorf("history = %+v, want the recorded row unchanged", hist[0])
@@ -152,7 +152,7 @@ func TestReplay(t *testing.T) {
 	})
 
 	t.Run("deleted debt keeps the recorded row", func(t *testing.T) {
-		recorded := debt.MonthDebt{DebtID: 99, Name: "Gone", Before: cents(10), Paid: cents(10), Role: debt.RolePaidOff}
+		recorded := debt.MonthDebt{DebtID: 99, Name: "Gone", Before: cents(10), Paid: cents(10), Role: debt.RolePaidOff, Status: debt.MonthPaid}
 		left, hist := replay(nil, []debt.MonthRecord{{Month: nov, Status: debt.MonthPaid, Debts: []debt.MonthDebt{recorded}}})
 		if len(left) != 0 || len(hist[0]) != 1 || hist[0][0] != recorded {
 			t.Errorf("left %v history %+v", left, hist[0])
