@@ -345,6 +345,28 @@ td.wrap-cell { white-space: normal; }
 .modal-foot .button, .modal-foot button { display: flex; align-items: center; min-height: 44px; padding: 0 18px; font-size: 14px; }
 .delete-text { margin: 8px 0 0; color: var(--soft); font-size: 14px; }
 
+/* Restore popup: the backup next to the data there is now. */
+.modal.restore-modal { max-width: 640px; }
+.restore-compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; padding: 18px 24px 0; }
+.restore-box { display: flex; flex-direction: column; gap: 6px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--field-bg); }
+.restore-box.is-backup { border-color: var(--accent); }
+.restore-label { font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.restore-box.is-backup .restore-label { color: var(--accent); }
+.restore-when { font-size: 16px; }
+.restore-file { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.restore-facts { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 6px 0 0; font-size: 13px; }
+.restore-facts dt { color: var(--soft); }
+.restore-facts dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.restore-warn { display: flex; gap: 10px; align-items: flex-start; margin: 16px 24px 0; padding: 12px 14px; border-radius: 10px; background: var(--warn-bg); border: 1px solid var(--warn-border); color: var(--text); font-size: 13px; line-height: 1.45; }
+.restore-warn .icon { flex: none; color: var(--warn); font-size: 18px; }
+label.restore-keep { margin: 14px 24px 18px; }
+.restore-keep small { display: block; margin-top: 2px; font-size: 12px; }
+.setting-control a.button, .setting-control label.button { display: inline-flex; align-items: center; gap: 8px; }
+.file-button { cursor: pointer; }
+.file-button:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.flash .link-button { flex: none; color: var(--success-text); }
+.content > .flash { margin: 0 0 16px; }
+
 .button.secondary { background: transparent; border-color: var(--field-border); color: var(--text); }
 .button.secondary:hover { background: var(--raised); color: var(--text); }
 .button.danger-outline { background: transparent; border-color: var(--danger-border); color: var(--error); }

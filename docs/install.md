@@ -64,8 +64,9 @@ Your debts and plan are saved in one file, `debt-reducer.db`, in this folder:
 | macOS   | `~/Library/Application Support/Debt Reducer` |
 | Linux   | `~/.config/Debt Reducer`                     |
 
-You can move it, for example into a Dropbox, OneDrive or iCloud Drive folder
-as a backup. See [Settings › Data](settings.md#data).
+You can move it, for example into a Dropbox, OneDrive or iCloud Drive folder.
+See [Settings › Data](settings.md#data). To keep a copy somewhere else, use
+**File › Back Up Data…** ([Back up](settings.md#back-up)).
 
 ## Update
 
@@ -95,8 +96,9 @@ automatically the first time the new version opens.
   - **No** (the default) keeps your debts and plan, ready for when you
     install Debt Reducer again.
   - **Yes** deletes them for good, including the copy in the folder chosen
-    under [Settings › Data](settings.md#data). Other files in that folder
-    aren't touched.
+    under [Settings › Data](settings.md#data) and the copies a restore kept
+    there. Backups you saved yourself and other files in that folder aren't
+    touched.
   - **Cancel** stops the uninstall.
 - **macOS:** drag Debt Reducer from Applications to the Trash.
 - **Linux:** delete the AppImage.

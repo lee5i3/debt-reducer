@@ -86,9 +86,13 @@ templ Layout(s Shell, title string) {
 				</aside>
 				<div class="main-col">
 					<main class="content">
+						@flash(s)
 						{ children... }
 						if s.Settings != nil {
 							@SettingsDialog(s)
+						}
+						if s.Restore != nil {
+							@RestoreDialog(s)
 						}
 					</main>
 				</div>
@@ -248,6 +252,13 @@ templ Layout(s Shell, title string) {
 					});
 					showSection(current);
 
+					// Data > Restore: choosing a file uploads it; the restore popup
+					// then shows what's in it before anything changes.
+					var restoreFile = list.querySelector("[data-restore-file]");
+					restoreFile.addEventListener("change", function () {
+						if (restoreFile.files.length) { document.getElementById("restore-form").submit(); }
+					});
+
 					var desk = window.debtReducer;
 					if (!desk) { return; }
 					list.querySelectorAll("[data-desktop]").forEach(function (el) { el.hidden = false; });
@@ -264,6 +275,22 @@ templ Layout(s Shell, title string) {
 					list.querySelector('[data-desktop="open-data"]').addEventListener("click", function () {
 						desk.openDataFolder().then(show);
 					});
+					// Back up and restore run the same steps as the File menu.
+					list.querySelector('[data-desktop="backup"]').addEventListener("click", function () {
+						err.hidden = true;
+						desk.backup().then(show);
+					});
+					list.querySelector('[data-desktop="restore"]').addEventListener("click", function () {
+						err.hidden = true;
+						desk.restore().then(show);
+					});
+				})();
+				// A backup's message in the desktop app: show the file in its folder.
+				(function () {
+					var b = document.querySelector("[data-desktop-show-backup]");
+					if (!b || !window.debtReducer) { return; }
+					b.hidden = false;
+					b.addEventListener("click", function () { window.debtReducer.showBackup(); });
 				})();
 			</script>
 		</body>
@@ -289,6 +316,28 @@ templ Alerts(errMsg, notice string) {
 		<div class="notice" role="status" data-autoclose>
 			@IconCheck()
 			<span class="banner-text">{ notice }</span>
+			@bannerClose()
+		</div>
+	}
+}
+
+// flash shows the messages any page can get: a backup made or restored, or
+// why one couldn't be. In the desktop app a backup's message also offers
+// to show the file.
+templ flash(s Shell) {
+	if s.FlashError != "" {
+		<div class="alert flash" role="alert">
+			<span class="banner-text">{ s.FlashError }</span>
+			@bannerClose()
+		</div>
+	}
+	if s.Flash != "" {
+		<div class="notice flash" role="status">
+			@IconCheck()
+			<span class="banner-text">{ s.Flash }</span>
+			if s.FlashBackup {
+				<button type="button" class="link-button" data-desktop-show-backup hidden>Show in folder</button>
+			}
 			@bannerClose()
 		</div>
 	}

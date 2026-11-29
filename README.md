@@ -25,7 +25,8 @@ gets, how much interest you pay, and when each one is paid off.
   purchases. Pause a debt to leave it out of the plan without deleting it,
   or make one your primary debt to pay it off first.
 - **Private:** everything stays on your computer. There's no account, and
-  nothing is sent anywhere.
+  nothing is sent anywhere. Back it all up to one file, and restore it, from
+  the File menu.
 
 | Strategy      | Extra money goes to       | Best for                  |
 |---------------|---------------------------|---------------------------|
@@ -108,6 +109,12 @@ folder as a backup, open **Settings › Data** and choose **Change folder**.
 Debt Reducer moves your data there. If the folder already has Debt Reducer
 data, you can use that data instead, or replace it (the old file is kept as a
 backup).
+
+To back up, choose **File › Back Up Data…**. It saves everything in one
+`.zip` file named with the date and time. **File › Restore from Backup…**
+brings a backup back, after showing what's in it. Both are also under
+**Settings › Data**, which is where they are when you use Debt Reducer in a
+browser.
 
 ## Update
 

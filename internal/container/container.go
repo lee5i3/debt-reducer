@@ -31,6 +31,7 @@ func New(cfg *config.Config) (*dig.Container, error) {
 		service.NewDebtService,
 		service.NewPlanner,
 		service.NewPlanService,
+		service.NewBackupService,
 		handler.New,
 		server.NewRouter,
 		server.NewHTTPServer,

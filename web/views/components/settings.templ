@@ -67,6 +67,42 @@ templ SettingsDialog(s Shell) {
 							</p>
 							<p class="setting-error" role="alert" data-data-error hidden></p>
 						</div>
+						<div class="setting" data-setting>
+							<div class="setting-name"><span>Data: </span><strong>Back up</strong></div>
+							<p class="setting-desc">
+								Save everything (your debts, your plan and its marked months, and your settings) as one .zip file named with today's date and time.
+								<span data-desktop hidden>Same as Back Up Data… in the File menu.</span>
+							</p>
+							<div class="setting-control">
+								<a class="button" href="/backup" data-web>
+									@Icon("download-simple")
+									Back up now
+								</a>
+								<button type="button" data-desktop="backup" hidden>
+									@Icon("download-simple")
+									Back up now…
+								</button>
+							</div>
+							<p class="setting-note" data-web>Your browser saves it to your downloads.</p>
+						</div>
+						<div class="setting" data-setting>
+							<div class="setting-name"><span>Data: </span><strong>Restore</strong></div>
+							<p class="setting-desc">
+								Replace all your data with a backup. You see what's in it before anything changes.
+								<span data-desktop hidden>Same as Restore from Backup… in the File menu.</span>
+							</p>
+							<div class="setting-control">
+								<label class="button secondary file-button" data-web>
+									@Icon("upload-simple")
+									Restore from backup…
+									<input type="file" name="file" accept=".zip,application/zip" form="restore-form" class="sr" data-restore-file/>
+								</label>
+								<button type="button" class="button secondary" data-desktop="restore" hidden>
+									@Icon("upload-simple")
+									Restore from backup…
+								</button>
+							</div>
+						</div>
 					</section>
 					<section id="set-appearance" class="settings-section" aria-labelledby="set-appearance-title">
 						<h3 id="set-appearance-title">Appearance</h3>
@@ -125,6 +161,11 @@ templ SettingsDialog(s Shell) {
 				<a class="button secondary" href={ templ.SafeURL(s.CloseURL()) }>Cancel</a>
 				<button type="submit">Save settings</button>
 			</div>
+		</form>
+		// Data > Restore uploads the chosen file with this form; it can't sit
+		// inside the settings form, so the file input points here with form=.
+		<form id="restore-form" method="post" action="/restore" enctype="multipart/form-data" hidden>
+			<input type="hidden" name="back" value={ s.CloseURL() }/>
 		</form>
 	}
 }

@@ -226,6 +226,82 @@ async function changeDataFolder() {
   return {};
 }
 
+// Backups (File > Back Up Data... and Restore from Backup..., and the same
+// buttons under Settings > Data). The server makes and reads the .zip; this
+// side only picks the file with the system dialogs. The folder used last is
+// remembered in config.json (Documents the first time).
+let lastBackup = null; // the file saved last, for "Show in folder"
+
+function backupFolder() {
+  const dir = data.loadConfig(configFile()).backupDir;
+  return dir && fs.existsSync(dir) ? dir : app.getPath('documents');
+}
+
+function rememberBackupFolder(file) {
+  data.saveConfig(configFile(), { ...data.loadConfig(configFile()), backupDir: path.dirname(file) });
+}
+
+const currentPage = () => win?.webContents.getURL() || base + '/';
+
+async function backupData() {
+  if (!win) return {};
+  const picked = await dialog.showSaveDialog(win, {
+    title: 'Back up Debt Reducer data',
+    defaultPath: path.join(backupFolder(), data.backupName()),
+    buttonLabel: 'Save',
+    filters: [{ name: 'Debt Reducer backup', extensions: ['zip'] }],
+    properties: ['createDirectory', 'showOverwriteConfirmation'],
+  });
+  if (picked.canceled || !picked.filePath) return {};
+  const file = picked.filePath;
+  try {
+    const res = await fetch(base + '/backup');
+    if (!res.ok) throw new Error(`the app couldn't make the backup (HTTP ${res.status})`);
+    data.saveFile(file, Buffer.from(await res.arrayBuffer()));
+  } catch (err) {
+    await messageBox({ type: 'error', title: 'Debt Reducer', message: 'Your data couldn\'t be backed up', detail: `${file}\n\n${err.message}` });
+    return {};
+  }
+  lastBackup = file;
+  rememberBackupFolder(file);
+  win.loadURL(base + data.pageWith(currentPage(), { backed_up: file }));
+  return {};
+}
+
+// restoreData uploads the chosen backup; the server checks it and the page
+// it sends back has the restore popup (or says why it can't be restored).
+// Nothing changes until Restore is pressed there.
+async function restoreData() {
+  if (!win) return {};
+  const picked = await dialog.showOpenDialog(win, {
+    title: 'Restore from backup',
+    defaultPath: backupFolder(),
+    buttonLabel: 'Open',
+    filters: [{ name: 'Debt Reducer backup', extensions: ['zip'] }],
+    properties: ['openFile'],
+  });
+  if (picked.canceled || picked.filePaths.length === 0) return {};
+  const file = picked.filePaths[0];
+  try {
+    const form = new FormData();
+    form.set('back', data.pageWith(currentPage(), {}));
+    form.set('file', new Blob([fs.readFileSync(file)], { type: 'application/zip' }), path.basename(file));
+    // fetch follows the redirect; its final URL is the page to show.
+    const res = await fetch(base + '/restore', { method: 'POST', body: form });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    rememberBackupFolder(file);
+    win.loadURL(res.url);
+  } catch (err) {
+    await messageBox({ type: 'error', title: 'Debt Reducer', message: 'That backup couldn\'t be opened', detail: `${file}\n\n${err.message}` });
+  }
+  return {};
+}
+
+function showBackup() {
+  if (lastBackup && fs.existsSync(lastBackup)) shell.showItemInFolder(lastBackup);
+  return {};
+}
+
 // messageBox shows a dialog over the window when there is one.
 const messageBox = (opts) => (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts));
 
@@ -366,6 +442,9 @@ if (removingData) {
 
   ipcMain.handle('data:choose', (e) => (fromApp(e) ? changeDataFolder() : { error: 'not allowed' }));
   ipcMain.handle('data:open', (e) => (fromApp(e) ? openDataFolder() : { error: 'not allowed' }));
+  ipcMain.handle('data:backup', (e) => (fromApp(e) ? backupData() : { error: 'not allowed' }));
+  ipcMain.handle('data:restore', (e) => (fromApp(e) ? restoreData() : { error: 'not allowed' }));
+  ipcMain.handle('data:show-backup', (e) => (fromApp(e) ? showBackup() : { error: 'not allowed' }));
 
   app.whenReady().then(async () => {
     try {
@@ -375,7 +454,7 @@ if (removingData) {
       app.quit();
       return;
     }
-    buildMenu({ getWindow: () => win, getBase: () => base, openDataFolder, checkForUpdates, logFile: logFile() });
+    buildMenu({ getWindow: () => win, getBase: () => base, openDataFolder, backupData, restoreData, checkForUpdates, logFile: logFile() });
     win = createWindow();
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) win = createWindow();
