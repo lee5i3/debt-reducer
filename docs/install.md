@@ -20,7 +20,38 @@ Download the latest version from the
 
 {: .note }
 Windows shows "Windows protected your PC" because the installer isn't signed
-yet. Choose **More info**, then **Run anyway**.
+yet. Choose **More info**, then **Run anyway**. See
+[Windows warns about the installer](#windows-warns-about-the-installer)
+below.
+
+### Windows warns about the installer
+
+Windows SmartScreen warns about any program that isn't signed with a paid
+code-signing certificate and hasn't yet been downloaded by many people. Debt
+Reducer isn't signed yet, so you'll see one or both of these:
+
+- **In Edge or Chrome:** "Debt-Reducer-Setup-…exe isn't commonly downloaded".
+  In Edge, choose **…** next to the download, then **Keep**, then **Show
+  more** › **Keep anyway**. In Chrome, choose **Keep**.
+- **When you run it:** "Windows protected your PC" with only a **Don't run**
+  button. Choose **More info**: the publisher shows as "Unknown publisher".
+  Then choose **Run anyway**.
+
+You only see this when installing. Once it's installed, Debt Reducer opens
+normally.
+
+To check that the file is the one published on GitHub, compare its SHA-256
+with the one on the
+[Releases page](https://github.com/lee5i3/debt-reducer/releases/latest) (next
+to each download). In PowerShell:
+
+```powershell
+Get-FileHash "$env:USERPROFILE\Downloads\Debt-Reducer-Setup-*-x64.exe"
+```
+
+The **Hash** should match. Debt Reducer's
+[source code](https://github.com/lee5i3/debt-reducer) is public, and each
+release is built from it by GitHub Actions.
 
 ## macOS
 

@@ -63,7 +63,9 @@ Download the latest version from the
    adds Debt Reducer to the Start Menu and the desktop.
 
 Windows will show "Windows protected your PC", because the installer isn't
-signed yet. Choose **More info**, then **Run anyway**.
+signed yet. Choose **More info**, then **Run anyway**. The
+[install guide](https://lee5i3.github.io/debt-reducer/install.html#windows-warns-about-the-installer)
+explains the warning and how to check the download.
 
 ### Linux
 
