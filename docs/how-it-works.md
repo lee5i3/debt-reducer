@@ -87,6 +87,15 @@ No. Everything stays in one file on your computer. There's no account and
 nothing is uploaded. See [Settings › Data](settings.md#data) for where the
 file is.
 
+### Windows says "Windows protected your PC". Is it safe?
+
+Windows shows that for any installer that isn't signed with a paid
+code-signing certificate, and Debt Reducer's isn't yet. It doesn't mean
+anything was found in the file. Choose **More info**, then **Run anyway**.
+See [Install › Windows warns about the installer](install.md#windows-warns-about-the-installer)
+for the browser warning too, and how to check the file matches the one on
+GitHub.
+
 ### How do I back up my data?
 
 Choose **File › Back Up Data…** in the desktop app, or **Back up now** in
