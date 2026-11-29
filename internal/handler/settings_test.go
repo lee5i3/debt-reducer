@@ -193,7 +193,7 @@ func TestSettingsShowsDataLocation(t *testing.T) {
 	rec := e.get("/debts?settings=1")
 	wantStatus(t, rec, http.StatusOK)
 	wantBody(t, rec,
-		`id="settings-data" class="path-input" readonly value="/data/debts"`,
+		`id="settings-data" class="path-input" readonly value="`+shownDataDir(t)+`"`,
 		"Holds debt-reducer.db.",
 		`<code>-db</code>`,
 		`data-desktop="choose-data" hidden`,
