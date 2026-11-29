@@ -151,3 +151,13 @@ browser with `make run` (then open http://localhost:8080).
 
 For development (tests, live reload, project layout, the JSON API), see
 [DEVELOPMENT.md](DEVELOPMENT.md).
+
+## License
+
+[GNU Affero General Public License v3.0](LICENSE). You can use, change and
+share Debt Reducer, but if you share a changed version, or run one for other
+people over a network, you must make its source code available under the
+same license.
+
+The bundled [Phosphor icons](https://phosphoricons.com) are MIT licensed
+([their license](web/static/vendor/phosphor/LICENSE)).

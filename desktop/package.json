@@ -3,6 +3,7 @@
   "productName": "Debt Reducer",
   "version": "0.1.0",
   "description": "Debt Reducer desktop app",
+  "license": "AGPL-3.0-or-later",
   "private": true,
   "main": "main.js",
   "desktopName": "debt-reducer.desktop",
