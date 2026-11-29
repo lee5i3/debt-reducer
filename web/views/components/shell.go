@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/lee5i3/debt-reducer/internal/debt"
+	"github.com/lee5i3/debt-reducer/internal/service"
 )
 
 // Shell is the data shown in the sidebar and top bar on every page.
@@ -35,6 +36,22 @@ type Shell struct {
 	SettingsError string
 	// DataFile is the database file's full path, shown under Data.
 	DataFile string
+	// Flash and FlashError are messages any page shows at the top: a
+	// backup made or restored, or why one couldn't be. FlashBackup adds
+	// the desktop app's "Show in folder" to Flash.
+	Flash       string
+	FlashError  string
+	FlashBackup bool
+	// Restore is the restore popup's data, while it's open.
+	Restore *RestoreView
+}
+
+// RestoreView is what the restore popup compares: the uploaded backup and
+// the data there is now.
+type RestoreView struct {
+	Token string
+	From  service.BackupInfo
+	Now   service.BackupInfo
 }
 
 // DataFolder is the folder the database is in.

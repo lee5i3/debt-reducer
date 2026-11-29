@@ -89,8 +89,11 @@ file is.
 
 ### How do I back up my data?
 
-Move your data to a synced folder in [Settings › Data](settings.md#data), or
-copy `debt-reducer.db` from the data folder while the app is closed.
+Choose **File › Back Up Data…** in the desktop app, or **Back up now** in
+[Settings › Data](settings.md#back-up). It saves everything in one `.zip`
+file. To bring it back, use [Restore](settings.md#restore). You can also keep
+your data in a synced folder (Dropbox, OneDrive, iCloud Drive), also in
+[Settings › Data](settings.md#data).
 
 ## Desktop shortcuts
 
@@ -98,14 +101,15 @@ copy `debt-reducer.db` from the data folder while the app is closed.
 |--------|-------------------|-------|
 | Add a debt | Ctrl+N | Cmd+N |
 | Settings | Ctrl+, | Cmd+, |
+| Back up data | Ctrl+Shift+S | Cmd+Shift+S |
 | Plan | Ctrl+1 | Cmd+1 |
 | Simulate | Ctrl+2 | Cmd+2 |
 | Reports | Ctrl+3 | Cmd+3 |
 | Debts | Ctrl+4 | Cmd+4 |
 | Back / Forward | Alt+Left / Alt+Right | Cmd+[ / Cmd+] |
 
-The **File** menu also has **Plan Setup**, **Open Data Folder** and **Open
-Log** (useful when reporting a problem). **Help › Check for Updates** looks
+The **File** menu also has **Plan Setup**, **Restore from Backup…**, **Open
+Data Folder** and **Open Log** (useful when reporting a problem). **Help › Check for Updates** looks
 for a newer version (see [Install › Update](install.md#update)).
 
 ## Report a problem

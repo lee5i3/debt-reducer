@@ -6,9 +6,10 @@ const isMac = process.platform === 'darwin';
 
 // buildMenu sets the application menu. getWindow returns the main window
 // (or null), getBase the server's current URL (e.g. http://127.0.0.1:41234;
-// it changes when the data folder moves). checkForUpdates runs Help > Check
-// for Updates (main.js).
-function buildMenu({ getWindow, getBase, openDataFolder, checkForUpdates, logFile }) {
+// it changes when the data folder moves). backupData and restoreData run
+// File > Back Up Data... and Restore from Backup..., checkForUpdates Help >
+// Check for Updates (main.js).
+function buildMenu({ getWindow, getBase, openDataFolder, backupData, restoreData, checkForUpdates, logFile }) {
   const win = () => getWindow();
   const go = (p) => () => win()?.loadURL(getBase() + p);
 
@@ -56,6 +57,9 @@ function buildMenu({ getWindow, getBase, openDataFolder, checkForUpdates, logFil
         { label: 'Add Debt…', accelerator: 'CmdOrCtrl+N', click: go('/debts/new') },
         { id: 'plan-setup', label: 'Plan Setup…', click: go('/plan/setup') },
         ...(isMac ? [] : [{ type: 'separator' }, settingsItem]),
+        { type: 'separator' },
+        { label: 'Back Up Data…', accelerator: 'CmdOrCtrl+Shift+S', click: () => backupData() },
+        { label: 'Restore from Backup…', click: () => restoreData() },
         { type: 'separator' },
         { label: 'Open Data Folder', click: () => openDataFolder() },
         { label: 'Open Log', click: () => shell.openPath(logFile) },

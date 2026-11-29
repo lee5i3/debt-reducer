@@ -7,4 +7,10 @@ contextBridge.exposeInMainWorld('debtReducer', {
   // It resolves with {} (or {error}) and the page reloads on success.
   chooseDataFolder: () => ipcRenderer.invoke('data:choose'),
   openDataFolder: () => ipcRenderer.invoke('data:open'),
+  // backup and restore run File > Back Up Data... and Restore from Backup...
+  // (Settings > Data has the same buttons); showBackup shows the file just
+  // saved in its folder.
+  backup: () => ipcRenderer.invoke('data:backup'),
+  restore: () => ipcRenderer.invoke('data:restore'),
+  showBackup: () => ipcRenderer.invoke('data:show-backup'),
 });

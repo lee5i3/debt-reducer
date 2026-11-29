@@ -33,6 +33,38 @@ file called `debt-reducer.db`.
 Close Debt Reducer on one computer before opening the same synced folder on
 another, so the two don't save over each other.
 
+### Back up
+
+**Back up now** saves everything (your debts, your plan and its marked
+months, and your settings) as one `.zip` file named with the date and time,
+like `debt-reducer-backup-2026-11-29-1430.zip`.
+
+- In the desktop app, choose where to save it. It's the same as **File ›
+  Back Up Data…** (**Ctrl+Shift+S**, or **Cmd+Shift+S** on a Mac). A message
+  says where the file went, with **Show in folder**.
+- In a browser, the file goes to your downloads.
+
+### Restore
+
+**Restore from backup…** replaces all your data with a backup. In the desktop
+app it's the same as **File › Restore from Backup…**.
+
+Choose the backup's `.zip` file. Before anything changes, Debt Reducer shows
+what's in it next to the data you have now (when it was made, how many debts
+and marked months, what's owed), so you can check it's the one you want.
+
+![Restore from backup: the backup next to your data now](images/restore.png)
+
+- **Back up my current data first** is on by default. It saves what you have
+  now as `debt-reducer-before-restore-<date>.zip` in your data folder, so you
+  can go back if you picked the wrong file.
+- **Restore backup** replaces your data and opens the Plan page.
+
+A backup from an older version of Debt Reducer is updated to work with this
+one. A backup from a newer version can't be restored until you
+[update the app](install.md#update). A file that isn't a Debt Reducer backup,
+or is damaged, is refused. In each case nothing changes.
+
 ## Appearance
 
 ![Settings: Appearance](images/settings-appearance.png)

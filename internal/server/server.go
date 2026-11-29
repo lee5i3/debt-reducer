@@ -54,6 +54,9 @@ func NewRouter(h *handler.Handler) (http.Handler, error) {
 	})
 	r.Get("/settings", h.SettingsPage)
 	r.Post("/settings", h.SaveSettings)
+	r.Get("/backup", h.Backup)
+	r.Post("/restore", h.UploadBackup)
+	r.Post("/restore/{token}", h.RestoreBackup)
 	r.Route("/debts", func(r chi.Router) {
 		r.Get("/", h.DebtsPage)
 		r.Post("/", h.CreateDebt)

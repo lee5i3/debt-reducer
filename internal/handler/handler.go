@@ -26,14 +26,15 @@ type Handler struct {
 	debts   service.DebtService
 	planner service.Planner
 	plans   service.PlanService
+	backups service.BackupService
 	log     *slog.Logger
 	// dbPath is the database file, shown under Data in Settings.
 	dbPath string
 }
 
 // New is a dig constructor for Handler.
-func New(debts service.DebtService, planner service.Planner, plans service.PlanService, log *slog.Logger, cfg *config.Config) *Handler {
-	return &Handler{debts: debts, planner: planner, plans: plans, log: log, dbPath: absPath(cfg.DBPath)}
+func New(debts service.DebtService, planner service.Planner, plans service.PlanService, backups service.BackupService, log *slog.Logger, cfg *config.Config) *Handler {
+	return &Handler{debts: debts, planner: planner, plans: plans, backups: backups, log: log, dbPath: absPath(cfg.DBPath)}
 }
 
 // absPath is p made absolute, or p itself if that fails.
@@ -211,8 +212,9 @@ func (h *Handler) withPreferences(r *http.Request, s components.Shell) component
 	q := r.URL.Query()
 	open := q.Get("settings") == "1"
 	failed := q.Get("settings_err") == "1"
+	h.withBackup(r, &s)
 	// Closing settings goes back to the page without its one-time banner.
-	for _, k := range []string{"settings", "settings_err", "msg", "name", "amount", "m"} {
+	for _, k := range append([]string{"settings", "settings_err", "msg", "name", "amount", "m"}, backupKeys...) {
 		q.Del(k)
 	}
 	s.Here = r.URL.Path

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +31,8 @@ type env struct {
 	debts  service.DebtService
 	plans  service.PlanService
 	ctx    context.Context
+	// dataDir is where a restore keeps the copy of the data from before.
+	dataDir string
 }
 
 func newEnv(t *testing.T) *env {
@@ -46,12 +49,16 @@ func newEnv(t *testing.T) *env {
 	planner := service.NewPlanner(debts, calc)
 	plans := service.NewPlanService(debtRepo, settings, repository.NewPlanRepository(db), calc)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	h := handler.New(debts, planner, plans, log, &config.Config{DBPath: "/data/debts/debt-reducer.db"})
+	// The copy kept before a restore goes in a temp folder, not the path
+	// Settings shows.
+	dataDir := t.TempDir()
+	backups := service.NewBackupService(db, debts, plans, &config.Config{DBPath: filepath.Join(dataDir, "debt-reducer.db")})
+	h := handler.New(debts, planner, plans, backups, log, &config.Config{DBPath: "/data/debts/debt-reducer.db"})
 	router, err := server.NewRouter(h)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &env{t: t, router: router, debts: debts, plans: plans, ctx: context.Background()}
+	return &env{t: t, router: router, debts: debts, plans: plans, ctx: context.Background(), dataDir: dataDir}
 }
 
 // today is midnight local time today, like the handlers use.

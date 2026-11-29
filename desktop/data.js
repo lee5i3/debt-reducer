@@ -87,7 +87,8 @@ function removeData(db) {
 function removeAllData({ config, defaultDir }) {
   const dirs = [defaultDir];
   if (config.dataDir && !sameFile(config.dataDir, defaultDir)) dirs.push(config.dataDir);
-  const ours = (name) => PARTS.some((part) => name === DB_NAME + part) || name.startsWith(`${DB_NAME}.backup-`);
+  const ours = (name) => PARTS.some((part) => name === DB_NAME + part) || name.startsWith(`${DB_NAME}.backup-`)
+    || (name.startsWith(BEFORE_RESTORE) && name.endsWith('.zip'));
   const removed = [];
   for (const dir of dirs) {
     let names;
@@ -105,6 +106,40 @@ function removeAllData({ config, defaultDir }) {
   return removed;
 }
 
+// A restore first saves the data it replaces in the data folder as
+// debt-reducer-before-restore-<time>.zip (the Go server writes it).
+const BEFORE_RESTORE = 'debt-reducer-before-restore-';
+
+// backupName is the suggested name for a backup made at d, the same one the
+// server uses for a browser download: debt-reducer-backup-2026-11-29-1430.zip.
+function backupName(d = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `debt-reducer-backup-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.zip`;
+}
+
+// saveFile writes data to file through a temp file next to it, so a failed
+// save never leaves a half-written backup (or a broken older one) behind.
+function saveFile(file, data) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(tmp, data);
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    fs.rmSync(tmp, { force: true });
+    throw err;
+  }
+}
+
+// pageWith is the app page at url (path and query only, without the
+// settings popup) with params added: where the app goes after a backup or
+// restore so the message shows over the page you were on.
+function pageWith(url, params) {
+  const u = new URL(url);
+  u.searchParams.delete('settings');
+  for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+  return u.pathname + u.search;
+}
+
 function lastChanged(db) {
   try {
     return fs.statSync(db).mtime;
@@ -116,4 +151,5 @@ function lastChanged(db) {
 module.exports = {
   DB_NAME, dbIn, hasData, sameFile, loadConfig, saveConfig, dbPath,
   backup, restore, copyData, removeData, removeAllData, lastChanged,
+  backupName, saveFile, pageWith,
 };

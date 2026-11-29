@@ -1,0 +1,68 @@
+package components
+
+import "github.com/lee5i3/debt-reducer/internal/service"
+
+// RestoreDialog asks before a backup replaces all the data, showing the
+// backup next to the data there is now so the person can tell it's the one
+// they meant. It opens over any page (?restore=<token>) after a backup is
+// uploaded (Settings > Data > Restore, or File > Restore from Backup...).
+templ RestoreDialog(s Shell) {
+	@Modal("restore-title", "alertdialog", "restore-modal", s.CloseURL()) {
+		<form method="post" action={ templ.SafeURL("/restore/" + s.Restore.Token) }>
+			<div class="modal-head">
+				<div>
+					<h2 id="restore-title">Restore from backup?</h2>
+					<p class="muted">Check this is the backup you want before replacing your data.</p>
+				</div>
+				<a class="icon-button ghost" href={ templ.SafeURL(s.CloseURL()) } aria-label="Close">
+					@IconX()
+				</a>
+			</div>
+			<div class="restore-compare">
+				@restoreBox("Backup", s.Restore.From, true)
+				@restoreBox("Your data now", s.Restore.Now, false)
+			</div>
+			<p class="restore-warn" role="note">
+				@Icon("warning")
+				<span>
+					Restoring replaces all your debts, your plan and its marked months, and your settings with the backup's.
+					Anything you changed after this backup was made is lost unless you keep a copy.
+				</span>
+			</p>
+			<label class="setting-check restore-keep">
+				<input type="checkbox" name="keep" value="1" checked/>
+				<span>
+					Back up my current data first
+					<small class="muted">Saved as a .zip in your data folder, next to your data.</small>
+				</span>
+			</label>
+			<div class="modal-foot">
+				<a class="button secondary" href={ templ.SafeURL(s.CloseURL()) } autofocus>Cancel</a>
+				<button type="submit" class="danger-fill">Restore backup</button>
+			</div>
+		</form>
+	}
+}
+
+templ restoreBox(label string, b service.BackupInfo, backup bool) {
+	<div class={ "restore-box", templ.KV("is-backup", backup) }>
+		<span class="restore-label">{ label }</span>
+		if backup {
+			<strong class="restore-when">{ b.Created.Local().Format("Jan 2, 2006 · 3:04 PM") }</strong>
+			<span class="restore-file">{ b.File }</span>
+		} else {
+			<strong class="restore-when">{ b.Created.Local().Format("Jan 2, 2006") }</strong>
+			<span class="restore-file">Today</span>
+		}
+		<dl class="restore-facts">
+			<dt>Debts</dt>
+			<dd>{ debtCountText(b) }</dd>
+			<dt>Marked months</dt>
+			<dd>{ markedText(b) }</dd>
+			<dt>Owed</dt>
+			<dd>{ b.Owed.String() }</dd>
+			<dt>Version</dt>
+			<dd>{ versionText(b.AppVersion) }</dd>
+		</dl>
+	</div>
+}

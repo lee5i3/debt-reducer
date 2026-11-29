@@ -89,12 +89,37 @@ test('removeAllData deletes the database and backups in both folders, nothing el
   fs.writeFileSync(path.join(own, 'config.json'), '{}');
   fs.writeFileSync(path.join(chosen, 'taxes.xlsx'), 'not ours');
   fs.writeFileSync(path.join(chosen, 'debt-reducer.db.notes'), 'not ours either');
+  // The copy a restore keeps goes; a backup the person saved there stays.
+  fs.writeFileSync(path.join(chosen, 'debt-reducer-before-restore-2026-11-29-143102.zip'), 'zip');
+  fs.writeFileSync(path.join(chosen, 'debt-reducer-backup-2026-11-29-1430.zip'), 'zip');
 
   const removed = data.removeAllData({ config: { dataDir: chosen }, defaultDir: own });
 
-  assert.equal(removed.length, 9); // 3 in the app's folder, 3 + 3 backup files in the chosen one
+  assert.equal(removed.length, 10); // 3 in the app's folder, 3 + 3 backup files + 1 before-restore copy in the chosen one
   assert.deepEqual(fs.readdirSync(own), ['config.json'], 'the uninstaller removes the rest of userData');
-  assert.deepEqual(fs.readdirSync(chosen).sort(), ['debt-reducer.db.notes', 'taxes.xlsx']);
+  assert.deepEqual(fs.readdirSync(chosen).sort(), ['debt-reducer-backup-2026-11-29-1430.zip', 'debt-reducer.db.notes', 'taxes.xlsx']);
+});
+
+test('backupName matches the server\'s, with the date and time', () => {
+  assert.equal(data.backupName(new Date(2026, 10, 29, 14, 30, 59)), 'debt-reducer-backup-2026-11-29-1430.zip');
+  assert.equal(data.backupName(new Date(2027, 0, 5, 9, 7)), 'debt-reducer-backup-2027-01-05-0907.zip');
+});
+
+test('saveFile replaces a file whole and leaves no temp file', (t) => {
+  const dir = tmp(t);
+  const file = path.join(dir, 'b.zip');
+  fs.writeFileSync(file, 'old');
+  data.saveFile(file, Buffer.from('new'));
+  assert.equal(fs.readFileSync(file, 'utf8'), 'new');
+  assert.deepEqual(fs.readdirSync(dir), ['b.zip']);
+  assert.throws(() => data.saveFile(path.join(dir, 'missing', 'c.zip'), 'x'));
+  assert.deepEqual(fs.readdirSync(dir), ['b.zip']);
+});
+
+test('pageWith keeps the page, drops the settings popup and adds params', () => {
+  assert.equal(data.pageWith('http://127.0.0.1:5000/debts?settings=1', { backed_up: 'C:\\b.zip' }), '/debts?backed_up=C%3A%5Cb.zip');
+  assert.equal(data.pageWith('http://127.0.0.1:5000/reports/debts', {}), '/reports/debts');
+  assert.equal(data.pageWith('http://127.0.0.1:5000/simulate?budget=900&settings=1', {}), '/simulate?budget=900');
 });
 
 test('removeAllData skips a missing folder and a chosen folder that is the default', (t) => {
