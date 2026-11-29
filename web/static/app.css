@@ -767,6 +767,7 @@ label.show-hidden { flex-direction: row; width: auto; }
 .setting-control button, .setting-control .button { min-height: 40px; padding: 0 16px; font-size: 14px; }
 .path-input { flex: 1 1 240px; min-width: 0; max-width: 480px; text-overflow: ellipsis; min-height: 40px; box-sizing: border-box; background: var(--field-bg); border-color: var(--field-border); font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--text); }
 label.setting-check { flex-direction: row; align-items: flex-start; gap: 10px; margin-top: 8px; font-size: 14px; color: var(--soft); cursor: pointer; }
+.setting-check + .setting-control { margin-top: 14px; }
 .setting-check input[type="checkbox"] { width: auto; margin: 3px 0 0; padding: 0; accent-color: var(--accent); }
 .settings-empty { margin: 24px 0; }
 @media (max-width: 640px) {

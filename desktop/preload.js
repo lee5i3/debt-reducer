@@ -13,4 +13,9 @@ contextBridge.exposeInMainWorld('debtReducer', {
   backup: () => ipcRenderer.invoke('data:backup'),
   restore: () => ipcRenderer.invoke('data:restore'),
   showBackup: () => ipcRenderer.invoke('data:show-backup'),
+  // Settings > Updates: whether to look for a new version when the app
+  // starts ({on}), and Check now (same as Help > Check for Updates).
+  getUpdateCheck: () => ipcRenderer.invoke('updates:get'),
+  setUpdateCheck: (on) => ipcRenderer.invoke('updates:set', on === true),
+  checkForUpdates: () => ipcRenderer.invoke('updates:check'),
 });

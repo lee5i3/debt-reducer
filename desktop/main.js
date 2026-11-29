@@ -309,34 +309,56 @@ const megabytes = (bytes) => `${Math.round(bytes / 1024 / 1024)} MB`;
 
 let updating = false; // a check or download is under way
 
+// Settings > Updates: "Check for updates when the app starts" (on unless
+// turned off). It's kept in config.json, not the database: it belongs to
+// this install of the app, not to the data.
+const startupCheckOn = () => update.startupCheckOn(data.loadConfig(configFile()));
+function setStartupCheck(on) {
+  data.saveConfig(configFile(), { ...data.loadConfig(configFile()), checkUpdates: Boolean(on) });
+  return { on: Boolean(on) };
+}
+
+// checkOnStartup looks for a newer version a few seconds after the window
+// opens and says nothing unless there is one (no "up to date", no error when
+// offline).
+function checkOnStartup() {
+  if (!startupCheckOn()) return;
+  setTimeout(() => {
+    if (!updating) checkForUpdates({ quiet: true });
+  }, 5000);
+}
+
 // checkForUpdates (Help > Check for Updates) asks GitHub for the Latest
 // release. If it's newer, it offers to download the installer into the temp
-// folder and open it:
+// folder and open it. With quiet (the check at startup) it only speaks up
+// when there's a newer version:
 //   Windows: the setup runs. When it gets to installing it finds Debt
 //            Reducer running, says so and offers to close it (OK), then
 //            removes the old version and installs the new one, keeping data.
 //   macOS:   the .dmg opens; the person drags the app into Applications.
 //   Linux:   there's no installer to run, so the release page opens.
-async function checkForUpdates() {
+async function checkForUpdates({ quiet = false } = {}) {
   if (updating) {
+    if (quiet) return;
     await messageBox({ type: 'info', title: 'Debt Reducer', message: 'Already checking for updates', detail: 'The download shows on the taskbar icon.' });
     return;
   }
   updating = true;
   try {
-    await runUpdate();
+    await runUpdate(quiet);
   } finally {
     updating = false;
     win?.setProgressBar(-1);
   }
 }
 
-async function runUpdate() {
+async function runUpdate(quiet) {
   const current = app.getVersion();
   let release;
   try {
     release = await update.latestRelease(net.fetch);
   } catch (err) {
+    if (quiet) return;
     await messageBox({
       type: 'error',
       title: 'Debt Reducer',
@@ -347,6 +369,7 @@ async function runUpdate() {
   }
 
   if (!release || !update.isNewer(release.version, current)) {
+    if (quiet) return;
     await messageBox({
       type: 'info',
       title: 'Debt Reducer',
@@ -366,7 +389,7 @@ async function runUpdate() {
     type: 'info',
     title: 'Debt Reducer',
     message: `Debt Reducer ${release.version} is available`,
-    detail: `You have ${current}.\n\n${how}`,
+    detail: `You have ${current}.\n\n${how}${quiet ? '\n\nTo stop checking when the app starts, turn it off in Settings > Updates.' : ''}`,
     buttons: [asset ? 'Download and Install' : 'Open Release Page', 'What\'s New', 'Later'],
     defaultId: 0,
     cancelId: 2,
@@ -445,6 +468,13 @@ if (removingData) {
   ipcMain.handle('data:backup', (e) => (fromApp(e) ? backupData() : { error: 'not allowed' }));
   ipcMain.handle('data:restore', (e) => (fromApp(e) ? restoreData() : { error: 'not allowed' }));
   ipcMain.handle('data:show-backup', (e) => (fromApp(e) ? showBackup() : { error: 'not allowed' }));
+  ipcMain.handle('updates:get', (e) => (fromApp(e) ? { on: startupCheckOn() } : { error: 'not allowed' }));
+  ipcMain.handle('updates:set', (e, on) => (fromApp(e) ? setStartupCheck(on === true) : { error: 'not allowed' }));
+  ipcMain.handle('updates:check', (e) => {
+    if (!fromApp(e)) return { error: 'not allowed' };
+    checkForUpdates(); // goes on with its own dialogs
+    return {};
+  });
 
   app.whenReady().then(async () => {
     try {
@@ -456,6 +486,7 @@ if (removingData) {
     }
     buildMenu({ getWindow: () => win, getBase: () => base, openDataFolder, backupData, restoreData, checkForUpdates, logFile: logFile() });
     win = createWindow();
+    checkOnStartup();
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) win = createWindow();
     });

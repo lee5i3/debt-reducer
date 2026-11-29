@@ -202,6 +202,11 @@ templ Layout(s Shell, title string) {
 				(function () {
 					var list = document.querySelector("[data-settings-list]");
 					if (!list) { return; }
+					// Sections only the desktop app has (Updates) are dropped in a
+					// browser, so neither the list nor search shows them.
+					document.querySelectorAll("[data-desktop-only]").forEach(function (el) {
+						if (window.debtReducer) { el.hidden = false; } else { el.remove(); }
+					});
 					var search = document.querySelector("[data-settings-search]");
 					var nav = document.querySelectorAll(".settings-nav a");
 					var sections = list.querySelectorAll(".settings-section");
@@ -284,6 +289,21 @@ templ Layout(s Shell, title string) {
 						err.hidden = true;
 						desk.restore().then(show);
 					});
+					// Updates: the checkbox shows what config.json says and is
+					// saved there along with the rest of the form (Save settings).
+					var updateCheck = list.querySelector("[data-update-check]");
+					if (updateCheck && desk.getUpdateCheck) {
+						desk.getUpdateCheck().then(function (res) { updateCheck.checked = !res || res.on !== false; });
+						var form = list.closest("form");
+						form.addEventListener("submit", function (e) {
+							e.preventDefault();
+							var send = function () { form.submit(); };
+							desk.setUpdateCheck(updateCheck.checked).then(send, send);
+						});
+						list.querySelector("[data-check-updates]").addEventListener("click", function () {
+							desk.checkForUpdates();
+						});
+					}
 				})();
 				// A backup's message in the desktop app: show the file in its folder.
 				(function () {

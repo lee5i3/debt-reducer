@@ -120,7 +120,9 @@ browser.
 
 ## Update
 
-Choose **Help › Check for Updates**. If there's a newer version, Debt Reducer
+Debt Reducer looks for a newer version each time it opens and only tells
+you when there is one (turn this off under **Settings › Updates**). To look
+yourself, choose **Help › Check for Updates**. If there's a newer version, Debt Reducer
 offers to download and install it (on Windows the installer asks to close
 the running app, then updates it). Or download the new version from the
 Releases page and install it the same way. Your data stays where it is and

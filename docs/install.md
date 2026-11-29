@@ -101,7 +101,10 @@ See [Settings › Data](settings.md#data). To keep a copy somewhere else, use
 
 ## Update
 
-Choose **Help › Check for Updates**. If there's a newer version, Debt Reducer
+The desktop app looks for a newer version each time it opens and tells you
+only when there is one (you can turn this off under
+[Settings › Updates](settings.md#updates)). To look yourself, choose
+**Help › Check for Updates**. If there's a newer version, Debt Reducer
 says which one and offers to install it:
 
 - **Windows:** choose **Download and Install**. The installer downloads and

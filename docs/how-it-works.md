@@ -119,7 +119,7 @@ your data in a synced folder (Dropbox, OneDrive, iCloud Drive), also in
 
 The **File** menu also has **Plan Setup**, **Restore from Backup…**, **Open
 Data Folder** and **Open Log** (useful when reporting a problem). **Help › Check for Updates** looks
-for a newer version (see [Install › Update](install.md#update)).
+for a newer version (the app also looks each time it opens, unless turned off under Settings › Updates) (see [Install › Update](install.md#update)).
 
 ## Report a problem
 

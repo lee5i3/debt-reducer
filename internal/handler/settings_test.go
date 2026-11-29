@@ -202,3 +202,18 @@ func TestSettingsShowsDataLocation(t *testing.T) {
 		`id="settings-search"`,
 	)
 }
+
+// Settings > Updates is desktop-only: the section and its nav link start
+// hidden (the page script drops them in a browser), and the checkbox has no
+// name, since the desktop app keeps the choice in its own config.json.
+func TestSettingsUpdatesIsDesktopOnly(t *testing.T) {
+	e := newEnv(t)
+	rec := e.get("/debts?settings=1")
+	wantStatus(t, rec, http.StatusOK)
+	wantBody(t, rec,
+		`<a href="#set-updates" data-desktop-only hidden>`,
+		`id="set-updates" class="settings-section" aria-labelledby="set-updates-title" data-desktop-only hidden`,
+		`<input type="checkbox" data-update-check checked>`,
+		`data-check-updates`,
+	)
+}

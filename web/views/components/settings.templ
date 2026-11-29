@@ -41,6 +41,10 @@ templ SettingsDialog(s Shell) {
 						@Icon("chart-line-down")
 						Plan
 					</a>
+					<a href="#set-updates" data-desktop-only hidden>
+						@Icon("arrows-clockwise")
+						Updates
+					</a>
 				</nav>
 				<div class="settings-list" data-settings-list>
 					@Alerts(s.SettingsError, "")
@@ -153,6 +157,26 @@ templ SettingsDialog(s Shell) {
 							</label>
 						</div>
 						<p class="setting-desc">Strategy and monthly payment are set up on the Plan page.</p>
+					</section>
+					// Desktop app only: the choice is kept in the app's config.json
+					// (see desktop/main.js), so the checkbox has no name and is saved
+					// through window.debtReducer when the form is saved.
+					<section id="set-updates" class="settings-section" aria-labelledby="set-updates-title" data-desktop-only hidden>
+						<h3 id="set-updates-title">Updates</h3>
+						<div class="setting" data-setting>
+							<div class="setting-name"><span>Updates: </span><strong>Check for updates when the app starts</strong></div>
+							<label class="setting-check">
+								<input type="checkbox" data-update-check checked/>
+								<span>Look for a newer version each time Debt Reducer opens. You only hear about it when there is one.</span>
+							</label>
+							<div class="setting-control">
+								<button type="button" class="button secondary" data-check-updates>
+									@Icon("arrows-clockwise")
+									Check now
+								</button>
+							</div>
+							<p class="setting-note">Same as Help › Check for Updates.</p>
+						</div>
 					</section>
 					<p class="muted settings-empty" data-settings-empty hidden>No settings match your search.</p>
 				</div>
