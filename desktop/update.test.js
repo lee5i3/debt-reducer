@@ -113,3 +113,11 @@ test('download refuses a damaged, short or foreign file and leaves nothing behin
   );
   assert.deepEqual(fs.readdirSync(dir), []);
 });
+
+test('startupCheckOn is on unless turned off', () => {
+  assert.equal(update.startupCheckOn({}), true);
+  assert.equal(update.startupCheckOn(undefined), true);
+  assert.equal(update.startupCheckOn({ dataDir: '/x' }), true);
+  assert.equal(update.startupCheckOn({ checkUpdates: true }), true);
+  assert.equal(update.startupCheckOn({ checkUpdates: false }), false);
+});

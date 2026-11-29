@@ -127,7 +127,13 @@ async function download(fetchFn, asset, dir, onProgress = () => {}) {
   return file;
 }
 
+// startupCheckOn reads Settings > Updates from config.json: on unless it was
+// turned off.
+function startupCheckOn(config) {
+  return !config || config.checkUpdates !== false;
+}
+
 module.exports = {
   REPO, LATEST_URL, RELEASES_PAGE,
-  parseVersion, isNewer, installerAsset, latestRelease, download,
+  parseVersion, isNewer, installerAsset, latestRelease, download, startupCheckOn,
 };

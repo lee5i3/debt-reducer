@@ -89,3 +89,18 @@ or is damaged, is refused. In each case nothing changes.
 
 Your strategy and monthly payment are set on the Plan page, under
 [Change plan setup](plan.md#set-up-or-change-the-plan).
+
+## Updates
+
+Only in the desktop app.
+
+![Settings: Updates](images/settings-updates.png)
+
+- **Check for updates when the app starts**: each time Debt Reducer opens,
+  it looks for a newer version. You only hear about it when there is one
+  (nothing shows when you're up to date or offline). On by default; turn it
+  off to check only when you choose to.
+- **Check now** looks right away, the same as **Help › Check for Updates**.
+
+See [Install › Update](install.md#update) for what happens when a new version
+is found.
