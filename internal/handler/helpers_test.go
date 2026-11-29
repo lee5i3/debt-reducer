@@ -35,6 +35,21 @@ type env struct {
 	dataDir string
 }
 
+// shownDBPath is the database path the handler is given, the one Settings
+// shows the folder of.
+const shownDBPath = "/data/debts/debt-reducer.db"
+
+// shownDataDir is the folder Settings shows for shownDBPath on this system:
+// "/data/debts" on Linux and macOS, `C:\data\debts` (current drive) on Windows.
+func shownDataDir(t *testing.T) string {
+	t.Helper()
+	abs, err := filepath.Abs(shownDBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Dir(abs)
+}
+
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	db, err := storage.OpenPath(":memory:")
@@ -53,7 +68,7 @@ func newEnv(t *testing.T) *env {
 	// Settings shows.
 	dataDir := t.TempDir()
 	backups := service.NewBackupService(db, debts, plans, &config.Config{DBPath: filepath.Join(dataDir, "debt-reducer.db")})
-	h := handler.New(debts, planner, plans, backups, log, &config.Config{DBPath: "/data/debts/debt-reducer.db"})
+	h := handler.New(debts, planner, plans, backups, log, &config.Config{DBPath: shownDBPath})
 	router, err := server.NewRouter(h)
 	if err != nil {
 		t.Fatal(err)
